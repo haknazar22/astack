@@ -14,4 +14,4 @@ jobs:
           node-version: '18'
       - run: npm test
       - run: node bin/cli.js init
-      - run: node bin/cli.js doctor
+      - run: node bin/cli.js doctor --links-only

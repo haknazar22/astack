@@ -6,11 +6,30 @@ astack never vendors third-party skill code. Keep contributions to the registry,
 thin routing wrappers in `skills/`, and the CLI or documentation needed to support
 them. Upstream authors retain ownership of their work.
 
-## Add or swap a skill
+## Add or update an upstream skill
 
-1. Edit `registry.json`: add the source and its skill paths, or update an existing
-   entry. Later sources in `precedence` win name collisions.
-2. Update the relevant thin wrapper in `skills/` if the skill name or workflow changes.
-3. Run `node bin/cli.js init`, then `node bin/cli.js doctor` and `npm test`.
-   Doctor checks the installed links; init fetches the current sparse checkouts.
-4. Open a pull request describing the upstream skill and evidence for the change.
+1. Add or update a source under `sources` in `registry.json`. Set its upstream
+   GitHub `repo`, list required setup under `prerequisites`, and map each skill
+   name under `skills` to one or more candidate paths relative to that repository's
+   root.
+2. Add the source name to `precedence`. Sources are checked in order; later sources
+   take precedence when they provide the same skill name.
+3. Add the upstream skill names to the appropriate `commandSkills` entries
+   (`ideation`, `build`, `test`, or `ship`). `start` is astack's own workflow and
+   has no upstream skills by default.
+4. Update the corresponding thin wrapper under `skills/` if the workflow or
+   instructions change. Do not copy upstream skill code into this repository.
+5. Run the test suites:
+
+   ```sh
+   npm test
+   ```
+
+   On Windows, also run the PowerShell installer tests:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.test.ps1
+   ```
+
+6. Open a pull request explaining the workflow fit, any overlap or precedence
+   decisions, prerequisites, and evidence for the recommendation.

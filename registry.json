@@ -1,9 +1,17 @@
 {
   "version": "1.0.0",
   "precedence": ["pocock", "gstack", "pstack", "impeccable", "agent-browser"],
+  "commandSkills": {
+    "start": [],
+    "ideation": ["office-hours", "autoplan", "plan-design-review", "grill-with-docs", "grill-me"],
+    "build": ["wayfinder", "impeccable", "poteto-mode", "architect"],
+    "test": ["agent-browser", "qa", "benchmark", "impeccable", "create-verification-skill"],
+    "ship": ["careful", "gstack-ship"]
+  },
   "sources": {
     "pocock": {
       "repo": "https://github.com/mattpocock/skills.git",
+      "prerequisites": [],
       "skills": {
         "grill-me": ["skills/productivity/grill-me", "grill-me", "skills/grill-me"],
         "grill-with-docs": ["skills/engineering/grill-with-docs", "grill-with-docs", "skills/grill-with-docs"],
@@ -12,6 +20,48 @@
     },
     "gstack": {
       "repo": "https://github.com/garrytan/gstack.git",
+      "prerequisites": [
+        {
+          "name": "Bun runtime",
+          "type": "command",
+          "command": "bun",
+          "args": ["--version"],
+          "required": true,
+          "fix": "https://bun.sh/"
+        },
+        {
+          "name": "gstack runtime setup",
+          "type": "file",
+          "paths": [
+            "$GSTACK_ROOT/bin/gstack-skill-start",
+            "~/.copilot/skills/gstack/bin/gstack-skill-start",
+            "~/.claude/skills/gstack/bin/gstack-skill-start",
+            "~/.codex/skills/gstack/bin/gstack-skill-start",
+            "~/.agents/skills/gstack/bin/gstack-skill-start",
+            "~/.cursor/skills/gstack/bin/gstack-skill-start",
+            "~/.github/skills/gstack/bin/gstack-skill-start"
+          ],
+          "required": true,
+          "fix": "https://github.com/garrytan/gstack#other-ai-agents"
+        },
+        {
+          "name": "gstack Chromium runtime",
+          "type": "script",
+          "paths": [
+            "$GSTACK_ROOT/bin/gstack-browser-ensure",
+            "~/.copilot/skills/gstack/bin/gstack-browser-ensure",
+            "~/.claude/skills/gstack/bin/gstack-browser-ensure",
+            "~/.codex/skills/gstack/bin/gstack-browser-ensure",
+            "~/.agents/skills/gstack/bin/gstack-browser-ensure",
+            "~/.cursor/skills/gstack/bin/gstack-browser-ensure",
+            "~/.github/skills/gstack/bin/gstack-browser-ensure"
+          ],
+          "args": ["--check", "--quiet"],
+          "timeoutMs": 100000,
+          "required": false,
+          "fix": "https://github.com/garrytan/gstack/blob/main/docs/troubleshooting.md#browser-ensure-failed"
+        }
+      ],
       "skills": {
         "office-hours": ["office-hours"],
         "autoplan": ["autoplan"],
@@ -24,6 +74,7 @@
     },
     "pstack": {
       "repo": "https://github.com/backnotprop/pstack.git",
+      "prerequisites": [],
       "skills": {
         "poteto-mode": ["skills/poteto-mode"],
         "architect": ["skills/architect"],
@@ -32,12 +83,24 @@
     },
     "impeccable": {
       "repo": "https://github.com/pbakaus/impeccable.git",
+      "prerequisites": [],
       "skills": {
         "impeccable": [".agents/skills/impeccable"]
       }
     },
     "agent-browser": {
       "repo": "https://github.com/vercel-labs/agent-browser.git",
+      "prerequisites": [
+        {
+          "name": "agent-browser CLI",
+          "type": "command",
+          "command": "agent-browser",
+          "args": ["--version"],
+          "required": false,
+          "install": "npm install -g agent-browser",
+          "fix": "https://agent-browser.dev/installation"
+        }
+      ],
       "skills": {
         "agent-browser": ["skills/agent-browser", "agent-browser"]
       }

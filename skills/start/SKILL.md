@@ -1,7 +1,8 @@
 ---
 name: start
-description: Auto-detect project state, keep .astack/ git-ignored, and route to the right astack step.
+description: Detects project state and routes to the next astack workflow.
 ---
-1. If inside a git repo, ensure `.astack/` is in `.git/info/exclude` so scratch state never pollutes `git status` or PRs.
-2. Inspect `.astack/STATE.md`, `docs/`, and `git status`. Print a 3-line summary (State, Last Step, Next Command) and immediately read & run the matching `astack` skill (`ideation`, `build`, `test`, or `ship`), or ask 1 question if the folder is empty.
-3. Optionally, once per session, start `node ~/.astack/repo/bin/cli.js check` in the background if that CLI path exists. Continue the normal `/start` flow without waiting; include any update notice if the check finishes.
+1. In Git repos, exclude `.astack/`; inspect `STATE.md`, `docs/`, and Git status.
+2. Print State / Last Step / Next Command; choose a workflow or ask one question if empty. Name any missing workflow.
+3. Do not load the next wrapper here. Recommend `/clear` or a fresh chat, then give its command.
+4. Optionally check for updates once per session in the background.

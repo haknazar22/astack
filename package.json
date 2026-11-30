@@ -9,10 +9,22 @@
     "bin/",
     "skills/",
     "AGENTS.md",
-    "registry.json",
-    "README.md"
+    "registry.json"
   ],
-  "keywords": ["codex", "vscode", "cursor", "claude-code", "agent-skills", "ai-workflow"],
+  "keywords": [
+    "agent-skills",
+    "ai-agents",
+    "ai-workflow",
+    "claude-code",
+    "codex",
+    "cursor",
+    "developer-tools",
+    "vscode"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haknazar22/astack.git"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"
