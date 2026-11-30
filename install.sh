@@ -50,10 +50,9 @@ link() {
     ln -sfn "$1" "$AGENT_SKILLS/$2"
   fi
 }
-# Link Pocock first, then gstack second so gstack always wins on any collision
 for s in grill-me grill-with-docs wayfinder; do link "$HOME_DIR/src/pocock/$s" "$s"; link "$HOME_DIR/src/pocock/skills/$s" "$s"; done
 for s in office-hours autoplan qa careful ship; do link "$HOME_DIR/src/gstack/$s" "$s"; done
-[ ! -e "$SKILLS/ship" ] && link "$HOME_DIR/src/gstack/gstack-ship" "ship"
+[ ! -e "$VSCODE_SKILLS/ship" ] && link "$HOME_DIR/src/gstack/gstack-ship" "ship"
 for s in poteto-mode architect deslop create-verification-skill; do link "$HOME_DIR/src/pstack/skills/$s" "$s"; done
 for s in frontend-design polish critique; do link "$HOME_DIR/src/impeccable/$s" "$s"; link "$HOME_DIR/src/impeccable/skills/$s" "$s"; done
 for w in "$HOME_DIR/repo/skills/"*; do link "$w" "$(basename "$w")"; done
@@ -74,4 +73,4 @@ echo "🩺 Doctor check:"
 for req in $ALL_SKILLS; do
   [ -f "$VSCODE_SKILLS/$req/SKILL.md" ] && echo "  ✅ $req" || echo "  ⚠️  $req missing"
 done
-echo "🚀 Ready! Run /start in VS Code or \$start in Codex."
+echo "🚀 Ready! In VS Code Chat (Agent mode), type /start (or \$start in Codex)."
