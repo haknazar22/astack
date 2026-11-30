@@ -41,6 +41,7 @@ function global:git {
       "pstack" { @("skills\poteto-mode","skills\architect","skills\deslop","skills\create-verification-skill") }
       "pocock" { @("grill-me","grill-with-docs","wayfinder") }
       "impeccable" { @("frontend-design","polish","critique") }
+      "agent-browser" { @("skills\agent-browser") }
     }
     foreach ($Path in $Paths) {
       New-Item -ItemType Directory -Force -Path "$Target\$Path" | Out-Null

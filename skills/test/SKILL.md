@@ -1,7 +1,12 @@
 ---
 name: test
-description: Routes to gstack qa + impeccable critique, or pstack create-verification-skill with auto-fix loop.
+description: Routes to gstack qa + impeccable critique driven by Vercel agent-browser, or pstack create-verification-skill with auto-fix loop.
 ---
-1. **Web Apps:** If gstack's browser is installed (or Playwright CLI is available), read `qa/SKILL.md` and `impeccable/SKILL.md` plus its critique reference, and verify every user journey + mobile/desktop UI. Otherwise fall back to `create-verification-skill`.
-2. **APIs / CLIs:** Read `create-verification-skill/SKILL.md` and run repeatable verification scripts.
-3. **Auto-Fix Loop (Max 3 Rounds):** Fix defects with minimal diffs (applying pstack anti-slop rules), paste passing proof into `.astack/STATE.md`, and tell user to run `/ship` (or `$ship`).
+1. **Web Apps (Browser QA + Visual Critique):**
+   - Read `SKILL.md` for `agent-browser`, `qa` (`gstack`), and `critique` (`impeccable`).
+   - Use **`agent-browser`** (`npx agent-browser` / `agent-browser` CLI) as the primary cross-platform browser driver (works on macOS, Linux, and Windows with ~90% fewer tokens than raw DOM dumps; fall back to `gstack` `browse` only if preferred).
+   - Follow **`qa`** (`gstack`) to walk every user journey in `docs/SPEC.md` (happy path, form errors, empty states, console/network errors) across desktop and mobile viewports, and run **`critique`** (`impeccable`) to catch UI/UX defects.
+2. **APIs / CLIs / Non-Browser Projects:**
+   - Read `create-verification-skill/SKILL.md` (`pstack`) and run repeatable end-to-end verification scripts.
+3. **Auto-Fix Loop (Max 3 Rounds):**
+   - Fix defects with minimal diffs (applying `pstack` anti-slop rules), re-verify until green, paste passing proof into `.astack/STATE.md`, and tell the user to run `/ship` (or `$ship`).

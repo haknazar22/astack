@@ -7,7 +7,7 @@ $AgentSkills = "$HOME\.agents\skills"
 $VsCodeInst = "$HOME\.github\copilot-instructions.md"
 $CodexAgents = "$HOME\.codex\AGENTS.md"
 $Repo = "https://github.com/haknazar22/astack.git"
-$AllSkills = @("start","ideation","build","test","ship","office-hours","autoplan","qa","careful","poteto-mode","architect","deslop","create-verification-skill","grill-me","grill-with-docs","wayfinder","frontend-design","polish","critique")
+$AllSkills = @("start","ideation","build","test","ship","office-hours","autoplan","qa","careful","poteto-mode","architect","deslop","create-verification-skill","grill-me","grill-with-docs","wayfinder","frontend-design","polish","critique","agent-browser")
 
 function Invoke-Git {
   & git @args
@@ -77,6 +77,7 @@ Sync-Sparse "gstack" "https://github.com/garrytan/gstack.git" @("/office-hours",
 Sync-Sparse "pstack" "https://github.com/backnotprop/pstack.git" @("/skills/poteto-mode","/skills/architect","/skills/deslop","/skills/create-verification-skill")
 Sync-Sparse "pocock" "https://github.com/mattpocock/skills.git" @("/grill-me","/grill-with-docs","/wayfinder","/skills/grill-me","/skills/grill-with-docs","/skills/wayfinder")
 Sync-Sparse "impeccable" "https://github.com/pbakaus/impeccable.git" @("/skills/frontend-design","/skills/polish","/skills/critique","/frontend-design","/polish","/critique")
+Sync-Sparse "agent-browser" "https://github.com/vercel-labs/agent-browser.git" @("/skills/agent-browser","/agent-browser")
 
 function Link-Skill($Src, $Name) {
   if (Test-Path -LiteralPath $Src) {
@@ -93,6 +94,7 @@ foreach ($s in @("office-hours","autoplan","qa","careful","ship")) { Link-Skill 
 if (-not (Test-Path "$VsCodeSkills\ship")) { Link-Skill "$HomeDir\src\gstack\gstack-ship" "ship" }
 foreach ($s in @("poteto-mode","architect","deslop","create-verification-skill")) { Link-Skill "$HomeDir\src\pstack\skills\$s" $s }
 foreach ($s in @("frontend-design","polish","critique")) { Link-Skill "$HomeDir\src\impeccable\$s" $s; Link-Skill "$HomeDir\src\impeccable\skills\$s" $s }
+Link-Skill "$HomeDir\src\agent-browser\agent-browser" "agent-browser"; Link-Skill "$HomeDir\src\agent-browser\skills\agent-browser" "agent-browser"
 Get-ChildItem "$HomeDir\repo\skills" -Directory | ForEach-Object { Link-Skill $_.FullName $_.Name }
 
 $Block = [System.IO.File]::ReadAllText("$HomeDir\repo\AGENTS.md").Trim()

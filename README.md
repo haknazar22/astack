@@ -1,5 +1,11 @@
 # astack
 
+> **Install via AI Chat**
+>
+> Paste this into VS Code Chat, Cursor, Codex, or Claude Code:
+>
+> Run `npx github:haknazar22/astack` and enable Agent Skills.
+
 A lightweight workflow router for VS Code, Codex, Cursor, and Claude Code.
 `astack` does not vendor third-party skill code: it sparse-clones selected upstream skills and links them into five commands.
 
@@ -10,8 +16,6 @@ Requires Node.js 18+, npm/npx, Git, and network access. On macOS, Linux, and Win
 ```sh
 npx github:haknazar22/astack
 ```
-
-Or tell VS Code Chat, Codex, Cursor, or Claude Code: **"Run `npx github:haknazar22/astack` and enable Agent Skills."**
 
 ```sh
 npx github:haknazar22/astack update
@@ -50,7 +54,7 @@ are loaded; verify discovery in a new chat and configure the editor if needed.
 | **`/start`** | **`$start`** | Detects project state, hides `.astack/` from git status, and launches the next step. |
 | **`/ideation`** | **`$ideation`** | `gstack` (`office-hours`, `autoplan`) + `mattpocock/skills` (`grill-with-docs` / `grill-me`) for a lean spec and plan. |
 | **`/build`** | **`$build`** | `wayfinder` + `impeccable` + `pstack` (`poteto-mode`, `architect`). |
-| **`/test`** | **`$test`** | `gstack` (`qa`) + `impeccable` critique, or `pstack` (`create-verification-skill`) with an auto-fix loop. |
+| **`/test`** | **`$test`** | `vercel-labs/agent-browser` + `gstack` (`qa`) + `impeccable` (`critique`), or `pstack` (`create-verification-skill`) with an auto-fix loop. |
 | **`/ship`** | **`$ship`** | `gstack` (`careful`, `gstack-ship`) + learned project rules. |
 
 *Conflict precedence: `gstack` always overrides `mattpocock/skills` on any overlap.*
@@ -65,5 +69,6 @@ The wrapper keeps the `ship` name; upstream gstack's skill is linked as
 - **Lauren Tan** — [`backnotprop/pstack`](https://github.com/backnotprop/pstack)
 - **Matt Pocock** — [`mattpocock/skills`](https://github.com/mattpocock/skills)
 - **Paul Bakaus** — [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable)
+- **Vercel Labs** — [`vercel-labs/agent-browser`](https://github.com/vercel-labs/agent-browser)
 
 All upstream authors retain ownership; astack only routes to their skills.
