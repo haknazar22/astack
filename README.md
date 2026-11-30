@@ -17,8 +17,14 @@ npx astack init
 # Install only the listed workflows and their upstream skills
 npx astack init --only ideation,build
 
+# Install all workflows and optional Claude Code/Cursor guard hooks
+npx astack init --hooks
+
 # Install every workflow except test
 npx astack --skip test
+
+# Initialize this project's stack state and mistakes log
+npx astack state
 
 # Refresh upstream checkouts and skill links
 npx astack update
@@ -35,15 +41,21 @@ npx astack doctor --links-only
 # Check for upstream commits; results are cached for seven days
 npx astack check
 
+# Check a command or JSON hook payload against guardrails
+npx astack guard "git reset --hard"
+
+# Restore the latest astack checkpoint (undo is an alias)
+npx astack rollback
+
 # Remove astack-owned links, instruction blocks, and ~/.astack
 npx astack uninstall
 ```
 
 If the npm package is unavailable, use the GitHub fallback: `npx github:haknazar22/astack init`.
 
-`init` installs all five workflows by default. `--only` and `--skip` accept comma-separated workflow names and cannot be combined. astack sparse-clones only upstream sources required by the selection, links only selected command skills, and filters the marked instruction blocks to those commands. The selection is saved in `~/.astack/selection.json`; `update` and `doctor` reuse it unless `update` receives new selection flags. Modified upstream checkouts and unrelated skill paths are protected; `uninstall` also refuses to delete modified checkouts.
+`init` installs all five workflows by default. `--only` and `--skip` accept comma-separated workflow names and cannot be combined. astack sparse-clones only upstream sources required by the selection, links only selected command skills, and filters the marked instruction blocks to those commands. The selection is saved in `~/.astack/selection.json`; `update` and `doctor` reuse it unless `update` receives new selection flags. `init --hooks` installs optional local guard hooks; `init` also enables them when run inside a project containing `.claude/` or `.cursor/`. Modified upstream checkouts and unrelated skill paths are protected; `uninstall` also refuses to delete modified checkouts.
 
-`doctor` checks selected links and instruction blocks, then runs configured prerequisite probes from `registry.json`. It prints color-coded `[PASS]`, `[WARN]`, or `[MISSING]` rows with a fix command or URL. The gstack Chromium probe launches and closes a local browser without installing anything. Sources without automated probes are reported as warnings. `doctor --links-only` skips upstream probes. `check` retains cached update notices if a network request fails.
+`doctor` checks selected links and instruction blocks, then runs configured prerequisite probes from `registry.json`. It prints color-coded `[PASS]`, `[WARN]`, or `[MISSING]` rows with a fix command or URL. The gstack Chromium probe launches and closes a local browser without installing anything. Sources without automated probes are reported as warnings. `doctor --links-only` skips upstream probes. `check` retains cached update notices if a network request fails. `guard` accepts a shell command argument or JSON from stdin for manual/CI checks.
 
 ## Quickstart walkthrough
 
@@ -51,11 +63,28 @@ Example: a new, empty Git repository called `inventory-api`.
 
 1. Run `npx astack init` once, then open the repository in a supported editor with Agent Skills enabled.
 2. In a new chat, run `/start` (or `$start` in Codex).
-3. The start workflow adds `.astack/` to that repository's `.git/info/exclude`, then checks `.astack/STATE.md`, `docs/`, and `git status`. This keeps scratch state out of version control without changing the project's `.gitignore`. If the local CLI is available, it can also check for upstream updates once per session in the background without delaying the workflow.
+3. `/start` detects the stack, creates missing `.astack/STATE.md` and `.astack/mistakes.md`, and excludes `.astack/` through `.git/info/exclude` (without changing `.gitignore`). The equivalent `npx astack state` command performs that initialization deterministically.
 4. With no saved state or docs to guide it, `/start` prints a three-line State / Last Step / Next Command summary and asks one question rather than guessing what to build.
 5. Answer with the goal, for example: “A small inventory API; start with creating and listing items.” If `/start` routes to `/ideation`, run `/clear` or open a fresh chat before invoking it. After ideation, start fresh before `/build`, and again before `/test`; continue to `/ship` as the work progresses.
 
 `/start` routes based on the repository's state; it does not scaffold application code by itself.
+
+## Vibe-coding guardrails
+
+The global instruction block stays compact while enforcing six non-negotiable laws:
+
+1. **Change contract:** Before editing more than two files or touching auth, DB, or config, print a four-line contract (`Files allowed`, `Protected files`, `Data/API impact`, `Rollback point`) and wait for confirmation. No unrelated refactors or package installs without asking.
+2. **Git checkpoint:** Before `/build`, inspect Git status; checkpoint uncommitted or multi-file work with an `astack-checkpoint-<timestamp>` tag or WIP stash.
+3. **Three-strike circuit breaker:** `/test` gets at most three fix-and-verify attempts. If still failing, stop, revert the failed attempt, explain the root cause plainly, and ask before trying a fresh approach.
+4. **Never fake a pass:** Never delete or weaken tests, disable linters, or bypass type checks.
+5. **Vibe-security and DB safety:** Never commit `.env` or expose server secrets to client bundles. New API routes require auth and input validation; DB tables require RLS. Generate migrations, never destructive DB commands.
+6. **Mistake log and receipt:** `/build` and `/ship` read `.astack/mistakes.md`; append a one-line rule for each bug fix or user correction. `/build` ends with a three-line `Changed / Verified / Next` receipt.
+
+`/start` initializes stack-specific starter rules in `.astack/mistakes.md`, alongside `.astack/STATE.md`. Both files remain local through `.git/info/exclude`. `npx astack rollback` (or `npx astack undo`) restores the latest astack checkpoint, safely stashes current work, and asks you to record a one-line lesson in the mistake log.
+
+### Optional guard hooks
+
+The zero-dependency guard is installed at `~/.astack/guard.js`. Use `npx astack init --hooks` to wire it into Claude Code's `PreToolUse` hook and Cursor's `beforeShellExecution` hook; `init` auto-enables hooks when it detects `.claude/` or `.cursor/` in the current project. Existing editor settings and unrelated hooks are preserved, and `uninstall` removes only astack's hook entries and script. The deterministic checks block writes to `.env*`, hardcoded secret assignments, and obvious destructive commands (`rm -rf /`, `git reset --hard`, `git push --force`, `DROP TABLE`). Run `npx astack guard "<command>"` or pipe a hook JSON payload to it for manual/CI checks. This pattern guard is a safety layer, not a substitute for review or OS permissions.
 
 ## Editor support
 
@@ -74,18 +103,18 @@ astack uses progressive disclosure: its global instruction block stays small, th
 
 ### astack-owned prompt size
 
-Measured word counts include wrapper frontmatter and Markdown. Token counts are rough estimates at about 1.33 tokens per word, not tokenizer output. The wrappers went from 811 to 260 words total; the default global block went from 324 to 59 words.
+Measured word counts include wrapper frontmatter and Markdown. Token counts are rough estimates at about 1.33 tokens per word, not tokenizer output. Counts use whitespace-separated words including wrapper frontmatter and Markdown. The five wrappers total 439 words; the global block is 218 words.
 
 | astack prompt | Words | Estimated tokens |
 | :--- | ---: | ---: |
-| `/start` wrapper | 75 | ~100 |
-| `/ideation` wrapper | 64 | ~86 |
-| `/build` wrapper | 54 | ~72 |
-| `/test` wrapper | 42 | ~56 |
-| `/ship` wrapper | 25 | ~34 |
-| Default global instruction block | 59 | ~79 |
+| `/start` wrapper | 135 | ~180 |
+| `/ideation` wrapper | 57 | ~76 |
+| `/build` wrapper | 113 | ~150 |
+| `/test` wrapper | 85 | ~113 |
+| `/ship` wrapper | 49 | ~65 |
+| Default global instruction block | 218 | ~290 |
 
-The global block is the same size in `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md` when all workflows are selected. Selecting fewer workflows reduces it further.
+The global block stays under ~220 words / ~300 estimated tokens. It is the same size in `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md` when all workflows are selected. Selecting fewer workflows reduces it further.
 
 ### Heaviest workflows
 

@@ -29,6 +29,7 @@ function fixture(t) {
   fs.mkdirSync(home);
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
   fs.copyFileSync(cli, path.join(pkg, 'bin', 'cli.js'));
+  fs.copyFileSync(path.resolve(__dirname, '..', 'bin', 'guard.js'), path.join(pkg, 'bin', 'guard.js'));
   fs.copyFileSync(path.resolve(__dirname, '..', 'bin', 'update-check.js'), path.join(pkg, 'bin', 'update-check.js'));
   fs.writeFileSync(path.join(pkg, 'AGENTS.md'), [
     '<!-- BEGIN ASTACK -->',
@@ -61,12 +62,12 @@ function fixture(t) {
     GIT_CONFIG_GLOBAL: path.join(root, 'no-git-config'),
     GIT_TERMINAL_PROMPT: '0'
   };
-  function run(program, args, expected = 0, extraEnv = {}) {
+  function run(program, args, expected = 0, extraEnv = {}, cwd, input) {
     const childEnv = { ...env, ...extraEnv };
     for (const [key, value] of Object.entries(extraEnv)) {
       if (value === null) delete childEnv[key];
     }
-    const result = spawnSync(program, args, { env: childEnv, encoding: 'utf8' });
+    const result = spawnSync(program, args, { env: childEnv, encoding: 'utf8', cwd, input });
     assert.equal(result.status, expected, `${program} ${args.join(' ')}\n${result.stdout}\n${result.stderr}\n${result.error || ''}`);
     return result;
   }
@@ -106,8 +107,8 @@ function fixture(t) {
   saveRegistry();
   return {
     home, pkg, registry, saveRegistry, run,
-    command: (name, expected = 0, extraEnv = {}, args = []) =>
-      run(process.execPath, [path.join(pkg, 'bin', 'cli.js'), name, ...args], expected, extraEnv)
+    command: (name, expected = 0, extraEnv = {}, args = [], cwd, input) =>
+      run(process.execPath, [path.join(pkg, 'bin', 'cli.js'), name, ...args], expected, extraEnv, cwd, input)
   };
 }
 
@@ -149,6 +150,8 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   assert.equal(fs.readFileSync(path.join(unrelated, 'keep'), 'utf8'), 'keep');
   assert.equal(fs.readFileSync(instructions, 'utf8'), 'my instructions\n');
   assert.equal(fs.existsSync(path.join(home, '.astack')), false);
+  assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false);
+  assert.equal(fs.existsSync(path.join(home, '.cursor', 'hooks.json')), false);
 });
 
 test('conflicts, modified checkouts and malformed blocks fail without data loss', t => {
@@ -310,4 +313,173 @@ test('doctor reports stale instruction blocks without modifying them', t => {
   assert.match(result.stdout, /\[MISSING\].*Instruction block/);
   assert.match(result.stdout, /astack block is missing, stale, or malformed/);
   assert.equal(fs.readFileSync(instructions, 'utf8'), stale);
+});
+
+test('state initialization detects stack, preserves existing notes, and excludes scratch state', t => {
+  const { pkg, run, command } = fixture(t);
+  const project = path.join(pkg, 'project');
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({
+    dependencies: { next: '1', '@prisma/client': '1', '@supabase/supabase-js': '1' }
+  }));
+  run('git', ['init', project]);
+  const exclude = path.join(project, '.git', 'info', 'exclude');
+  fs.writeFileSync(exclude, '# keep this rule\n');
+
+  command('state', 0, {}, [], project);
+  const state = path.join(project, '.astack', 'STATE.md');
+  const mistakes = path.join(project, '.astack', 'mistakes.md');
+  assert.match(fs.readFileSync(state, 'utf8'), /Node\.js, Next\.js, Prisma, Supabase/);
+  const starterRules = fs.readFileSync(mistakes, 'utf8');
+  assert.match(starterRules, /server-only secrets/);
+  assert.match(starterRules, /migration files.*RLS/);
+  assert.match(fs.readFileSync(exclude, 'utf8'), /# keep this rule[\s\S]*\.astack\//);
+  run('git', ['-C', project, 'check-ignore', '-q', '.astack/STATE.md']);
+
+  fs.writeFileSync(state, 'user state\n');
+  fs.writeFileSync(mistakes, 'user rule\n');
+  command('state', 0, {}, [], project);
+  assert.equal(fs.readFileSync(state, 'utf8'), 'user state\n');
+  assert.equal(fs.readFileSync(mistakes, 'utf8'), 'user rule\n');
+  assert.equal((fs.readFileSync(exclude, 'utf8').match(/\.astack\//g) || []).length, 1);
+});
+
+test('guard blocks protected writes and destructive commands; hooks merge and uninstall safely', t => {
+  const { home, pkg, command, run } = fixture(t);
+  const claudeSettings = path.join(home, '.claude', 'settings.json');
+  const cursorHooks = path.join(home, '.cursor', 'hooks.json');
+  fs.mkdirSync(path.dirname(claudeSettings), { recursive: true });
+  fs.mkdirSync(path.dirname(cursorHooks), { recursive: true });
+  fs.writeFileSync(claudeSettings, JSON.stringify({
+    theme: 'keep',
+    hooks: {
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo user-hook' }] }],
+      Notification: [{ hooks: [{ type: 'command', command: 'echo notification' }] }]
+    }
+  }));
+  fs.writeFileSync(cursorHooks, JSON.stringify({
+    version: 1,
+    hooks: {
+      beforeShellExecution: [{ command: 'echo user-hook' }],
+      afterFileEdit: [{ command: 'echo after-edit' }]
+    }
+  }));
+
+  command('init', 0, {}, ['--hooks']);
+  const storedGuard = path.join(home, '.astack', 'guard.js');
+  assert.equal(fs.existsSync(storedGuard), true);
+  const claude = JSON.parse(fs.readFileSync(claudeSettings, 'utf8'));
+  const claudeEntries = claude.hooks.PreToolUse;
+  assert.equal(claude.theme, 'keep');
+  assert.equal(claude.hooks.Notification[0].hooks[0].command, 'echo notification');
+  assert.equal(claudeEntries.length, 2);
+  assert.match(claudeEntries[1].hooks[0].command, /guard\.js.*--hook/);
+  const cursor = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
+  assert.equal(cursor.version, 1);
+  assert.equal(cursor.hooks.beforeShellExecution.length, 2);
+  assert.equal(cursor.hooks.afterFileEdit[0].command, 'echo after-edit');
+
+  for (const blocked of [
+    'rm -rf /',
+    'echo secret > .env.local',
+    'git reset --hard',
+    'git push origin main --force',
+    'DROP TABLE users',
+    'API_KEY=hardcoded-secret-value'
+  ]) {
+    assert.match(command('guard', 1, {}, [blocked]).stderr, /Guard blocked:/);
+  }
+  assert.match(command('guard', 0, {}, ['echo hello']).stdout, /no violations/);
+  const hookInput = JSON.stringify({ tool_input: { file_path: '.env.local', content: 'secret' } });
+  const claudeResult = run(process.execPath, [path.join(pkg, 'bin', 'guard.js'), '--hook-claude'], 0, {},
+    pkg, hookInput);
+  const claudeDecision = JSON.parse(claudeResult.stdout);
+  assert.equal(claudeDecision.hookSpecificOutput.permissionDecision, 'deny');
+  const hookResult = run(process.execPath, [path.join(pkg, 'bin', 'guard.js'), '--hook-cursor'], 0, {},
+    pkg, hookInput);
+  const decision = JSON.parse(hookResult.stdout);
+  assert.equal(decision.permission, 'deny');
+  assert.equal(decision.user_message.startsWith('astack guard:'), true);
+  const cliHookResult = command('guard', 1, {}, [], pkg, hookInput);
+  assert.match(cliHookResult.stderr, /Guard blocked: writes to protected environment file/);
+
+  command('uninstall');
+  const remainingClaude = JSON.parse(fs.readFileSync(claudeSettings, 'utf8'));
+  const remainingCursor = JSON.parse(fs.readFileSync(cursorHooks, 'utf8'));
+  assert.equal(remainingClaude.hooks.PreToolUse.length, 1);
+  assert.equal(remainingClaude.hooks.PreToolUse[0].hooks[0].command, 'echo user-hook');
+  assert.equal(remainingClaude.hooks.Notification[0].hooks[0].command, 'echo notification');
+  assert.equal(remainingCursor.hooks.beforeShellExecution.length, 1);
+  assert.equal(remainingCursor.hooks.beforeShellExecution[0].command, 'echo user-hook');
+  assert.equal(fs.existsSync(storedGuard), false);
+});
+
+test('init auto-wires guard hooks when the current project has an editor directory', t => {
+  const { home, pkg, command } = fixture(t);
+  const project = path.join(pkg, 'project');
+  fs.mkdirSync(path.join(project, '.cursor'), { recursive: true });
+  command('init', 0, {}, [], project);
+  const config = JSON.parse(fs.readFileSync(path.join(home, '.cursor', 'hooks.json'), 'utf8'));
+  assert.equal(config.version, 1);
+  assert.match(config.hooks.beforeShellExecution[0].command, /guard\.js.*--hook/);
+  assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false);
+});
+
+test('rollback restores the latest tagged or stashed checkpoint and preserves current work', t => {
+  const { pkg, command, run } = fixture(t);
+  const project = path.join(pkg, 'rollback-project');
+  fs.mkdirSync(project);
+  run('git', ['init', project]);
+  run('git', ['-C', project, 'config', 'user.name', 'Test']);
+  run('git', ['-C', project, 'config', 'user.email', 'test@example.invalid']);
+  const tracked = path.join(project, 'tracked.txt');
+  fs.writeFileSync(tracked, 'committed state\n');
+  run('git', ['-C', project, 'add', '.']);
+  run('git', ['-C', project, 'commit', '-m', 'base']);
+  run('git', ['-C', project, 'tag', 'astack-checkpoint-20261130T100000Z']);
+  fs.writeFileSync(tracked, 'unwanted edits\n');
+  fs.writeFileSync(path.join(project, 'untracked.txt'), 'preserve in backup\n');
+
+  const restoredTag = command('rollback', 0, {}, [], project);
+  assert.match(restoredTag.stdout, /Restored tag astack-checkpoint-/);
+  assert.match(restoredTag.stdout, /mistakes\.md/);
+  assert.equal(fs.readFileSync(tracked, 'utf8'), 'committed state\n');
+  assert.equal(fs.existsSync(path.join(project, 'untracked.txt')), false);
+  assert.match(run('git', ['-C', project, 'stash', 'list']).stdout, /astack-rollback-backup-/);
+
+  fs.writeFileSync(tracked, 'checkpoint edits\n');
+  run('git', ['-C', project, 'stash', 'push', '--include-untracked', '-m',
+    'astack-checkpoint-20261130T100001Z']);
+  fs.writeFileSync(tracked, 'later edits\n');
+  const restoredStash = command('undo', 0, {}, [], project);
+  assert.match(restoredStash.stdout, /Restored stash stash@\{/);
+  assert.equal(fs.readFileSync(tracked, 'utf8'), 'checkpoint edits\n');
+});
+
+test('global instruction block stays under its word and token budget and docs match wrapper counts', () => {
+  const root = path.resolve(__dirname, '..');
+  const instructions = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  const words = instructions.trim().split(/\s+/).length;
+  assert.ok(words < 220, `global instruction block has ${words} words`);
+  assert.ok(words * 1.33 < 300, `global instruction block estimates ${Math.ceil(words * 1.33)} tokens`);
+  for (let law = 1; law <= 6; law += 1) assert.match(instructions, new RegExp(`LAW ${law}:`));
+
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  let total = 0;
+  for (const wrapper of wrappers) {
+    const skill = fs.readFileSync(path.join(root, 'skills', wrapper, 'SKILL.md'), 'utf8');
+    const count = skill.trim().split(/\s+/).length;
+    total += count;
+    const row = readme.split(/\r?\n/).find(line => line.startsWith(`| \`/${wrapper}\` wrapper |`));
+    assert.ok(row, `README has a row for /${wrapper}`);
+    const metrics = row.match(/\|\s*(\d+)\s*\|\s*~?(\d+)\s*\|/);
+    assert.ok(metrics, `README has word and token counts for /${wrapper}`);
+    assert.equal(Number(metrics[1]), count);
+    assert.equal(Number(metrics[2]), Math.round(count * 1.33));
+  }
+  assert.match(readme, new RegExp(`wrappers total ${total} words`));
+  const globalRow = readme.match(/Default global instruction block\s+\|\s+(\d+)\s+\|\s+~(\d+)\s+\|/);
+  assert.ok(globalRow);
+  assert.equal(Number(globalRow[1]), words);
+  assert.equal(Number(globalRow[2]), Math.round(words * 1.33));
 });

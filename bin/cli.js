@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const { recordSyncState, checkUpstreamUpdates } = require('./update-check');
+const guard = require('./guard');
 
 const root = path.resolve(__dirname, '..');
 const home = os.homedir();
@@ -234,6 +235,84 @@ function writeInstructions(changes) {
   }
 }
 
+function guardHookCommand(editor) {
+  const quote = value => `"${value.replace(/"/g, '\\"')}"`;
+  return `${quote(process.execPath)} ${quote(path.join(store, 'guard.js'))} --hook-${editor}`;
+}
+
+function readConfig(file) {
+  if (!exists(file)) return { config: {}, old: null };
+  if (fs.lstatSync(file).isSymbolicLink()) throw new Error(`Refusing to edit symlinked editor settings: ${file}`);
+  const old = fs.readFileSync(file, 'utf8');
+  const config = JSON.parse(old);
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error(`Invalid editor settings: ${file}`);
+  }
+  return { config, old };
+}
+
+function writeConfig(file, config, old) {
+  const updated = JSON.stringify(config, null, 2) + '\n';
+  if (old === null && Object.keys(config).length === 0) return;
+  if (updated === old) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, updated);
+}
+
+function configureClaudeHook(enabled) {
+  const file = path.join(home, '.claude', 'settings.json');
+  const { config, old } = readConfig(file);
+  const hooks = config.hooks === undefined ? {} : config.hooks;
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error(`Invalid hooks in ${file}`);
+  const entries = hooks.PreToolUse === undefined ? [] : hooks.PreToolUse;
+  if (!Array.isArray(entries)) throw new Error(`Invalid PreToolUse hooks in ${file}`);
+  const command = guardHookCommand('claude');
+  const kept = entries.filter(entry => !entry || !Array.isArray(entry.hooks) ||
+    !entry.hooks.some(hook => isGuardCommand(hook.command, 'claude')));
+  if (enabled) {
+    kept.push({
+      matcher: 'Bash|Write|Edit',
+      hooks: [{ type: 'command', command }]
+    });
+  }
+  if (kept.length) hooks.PreToolUse = kept;
+  else delete hooks.PreToolUse;
+  if (Object.keys(hooks).length) config.hooks = hooks;
+  else delete config.hooks;
+  writeConfig(file, config, old);
+}
+
+function configureCursorHook(enabled) {
+  const file = path.join(home, '.cursor', 'hooks.json');
+  const { config, old } = readConfig(file);
+  const hooks = config.hooks === undefined ? {} : config.hooks;
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw new Error(`Invalid hooks in ${file}`);
+  const entries = hooks.beforeShellExecution === undefined ? [] : hooks.beforeShellExecution;
+  if (!Array.isArray(entries)) throw new Error(`Invalid beforeShellExecution hooks in ${file}`);
+  const command = guardHookCommand('cursor');
+  const kept = entries.filter(entry => !entry || !isGuardCommand(entry.command, 'cursor'));
+  if (enabled) kept.push({ command });
+  if (kept.length) hooks.beforeShellExecution = kept;
+  else delete hooks.beforeShellExecution;
+  if (enabled && config.version === undefined) config.version = 1;
+  if (Object.keys(hooks).length) config.hooks = hooks;
+  else delete config.hooks;
+  writeConfig(file, config, old);
+}
+
+function isGuardCommand(command, editor) {
+  if (typeof command !== 'string') return false;
+  const normalize = value => value.replace(/[\\/]+/g, '/').toLowerCase();
+  return normalize(command).includes(normalize(path.join(store, 'guard.js'))) &&
+    normalize(command).includes(`--hook-${editor}`);
+}
+
+function configureHooks(enabled) {
+  const selected = typeof enabled === 'boolean' ? { claude: enabled, cursor: enabled } : enabled;
+  configureClaudeHook(selected.claude);
+  configureCursorHook(selected.cursor);
+}
+
 function diagnosticStatus(check, passed) {
   return passed ? 'PASS' : check.required === false ? 'WARN' : 'MISSING';
 }
@@ -325,7 +404,7 @@ function printDiagnostics(diagnostics) {
   }
 }
 
-function install(commands) {
+function install(commands, { hooks: enableHooks = false } = {}) {
   for (const dir of [store, path.join(store, 'src'), path.join(store, 'skills')]) {
     if (exists(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`Refusing to use symlinked store path: ${dir}`);
   }
@@ -354,6 +433,7 @@ function install(commands) {
     if (!fs.existsSync(path.join(source, 'SKILL.md'))) throw new Error(`Missing wrapper: ${source}`);
     fs.cpSync(source, path.join(store, 'skills', wrapper), { recursive: true });
   }
+  fs.copyFileSync(path.join(root, 'bin', 'guard.js'), path.join(store, 'guard.js'));
   const managedNames = new Set([
     ...oldNames,
     ...wrappers,
@@ -374,6 +454,14 @@ function install(commands) {
   fs.writeFileSync(manifestFile, JSON.stringify([...skills.keys()], null, 2) + '\n');
   writeInstructions(changes);
   writeSelection(commands);
+  const projectClaude = exists(path.resolve(process.cwd(), '.claude'));
+  const projectCursor = exists(path.resolve(process.cwd(), '.cursor'));
+  if (enableHooks || projectClaude || projectCursor) {
+    configureHooks({
+      claude: enableHooks || projectClaude,
+      cursor: enableHooks || projectCursor
+    });
+  }
   doctor({ commands, includePrerequisites: false, detailed: false });
   recordSyncState();
 }
@@ -492,9 +580,162 @@ function uninstall() {
       if (ownedLink(dest)) fs.unlinkSync(dest);
     }
   }
+  configureHooks(false);
   writeInstructions(changes);
   if (exists(store)) fs.rmSync(store, { recursive: true });
   console.log('Uninstalled astack.');
+}
+
+function initializeProjectState(projectDir = process.cwd()) {
+  const packageFile = path.join(projectDir, 'package.json');
+  let packageJson = {};
+  if (exists(packageFile)) {
+    packageJson = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+    if (!packageJson || typeof packageJson !== 'object' || Array.isArray(packageJson)) {
+      throw new Error(`Invalid project manifest: ${packageFile}`);
+    }
+  }
+  const dependencies = {};
+  for (const section of ['dependencies', 'devDependencies']) {
+    const values = packageJson[section] || {};
+    if (typeof values !== 'object' || Array.isArray(values)) throw new Error(`Invalid ${section} in ${packageFile}`);
+    Object.assign(dependencies, values);
+  }
+  const stack = [];
+  if (exists(packageFile)) stack.push('Node.js');
+  if (exists(path.join(projectDir, 'pyproject.toml')) || exists(path.join(projectDir, 'requirements.txt'))) {
+    stack.push('Python');
+  }
+  if (exists(path.join(projectDir, 'go.mod'))) stack.push('Go');
+  if (exists(path.join(projectDir, 'Cargo.toml'))) stack.push('Rust');
+  if (dependencies.next || fs.readdirSync(projectDir).some(name => /^next\.config\./.test(name))) stack.push('Next.js');
+  if (dependencies.prisma || dependencies['@prisma/client'] || exists(path.join(projectDir, 'prisma', 'schema.prisma'))) {
+    stack.push('Prisma');
+  }
+  if (dependencies['@supabase/supabase-js'] || exists(path.join(projectDir, 'supabase', 'config.toml'))) {
+    stack.push('Supabase');
+  }
+  const detectedStack = [...new Set(stack)];
+  const stackText = detectedStack.length ? detectedStack.join(', ') : 'Not detected; inspect project manifests';
+  const stateDir = path.join(projectDir, '.astack');
+  fs.mkdirSync(stateDir, { recursive: true });
+
+  const stateFile = path.join(stateDir, 'STATE.md');
+  if (!exists(stateFile)) {
+    fs.writeFileSync(stateFile, `# Project state\n\n- Stack: ${stackText}\n- Last Step: Initialized by astack\n- Next Command: /start\n`);
+  }
+  const mistakesFile = path.join(stateDir, 'mistakes.md');
+  if (!exists(mistakesFile)) {
+    const rules = [
+      '- Keep credentials server-side; never commit `.env` files.'
+    ];
+    if (detectedStack.includes('Next.js')) {
+      rules.push('- Keep server-only secrets out of client bundles; validate route-handler input.');
+    }
+    if (detectedStack.includes('Python')) {
+      rules.push('- Validate API input and enforce authentication at route boundaries.');
+    }
+    if (detectedStack.includes('Prisma') || detectedStack.includes('Supabase')) {
+      rules.push('- Use reviewed migration files; enforce RLS on database tables.');
+    }
+    fs.writeFileSync(mistakesFile, `# Mistakes to avoid\n\n${rules.join('\n')}\n`);
+  }
+
+  const gitRootResult = spawnSync('git', ['-C', projectDir, 'rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+    windowsHide: true
+  });
+  if (gitRootResult.error) throw gitRootResult.error;
+  let gitExcluded = false;
+  if (gitRootResult.status === 0) {
+    const gitRoot = gitRootResult.stdout.trim();
+    const excludePath = git(['-C', projectDir, 'rev-parse', '--git-path', 'info/exclude']);
+    const excludeFile = path.isAbsolute(excludePath) ? excludePath : path.resolve(gitRoot, excludePath);
+    if (exists(excludeFile) && fs.lstatSync(excludeFile).isSymbolicLink()) {
+      throw new Error(`Refusing to edit symlinked Git exclude file: ${excludeFile}`);
+    }
+    const existing = exists(excludeFile) ? fs.readFileSync(excludeFile, 'utf8') : '';
+    if (!/(?:^|\r?\n)\.astack\/?(?:\s*(?:#.*)?)?(?:\r?\n|$)/.test(existing)) {
+      fs.mkdirSync(path.dirname(excludeFile), { recursive: true });
+      fs.writeFileSync(excludeFile, existing + (existing && !existing.endsWith('\n') ? '\n' : '') + '.astack/\n');
+    }
+    gitExcluded = true;
+  }
+  console.log(`Project state ready (${stackText})${gitExcluded ? '; .astack/ is excluded from Git' : ''}.`);
+}
+
+function checkpointTime(label, fallback) {
+  const match = /astack-checkpoint-(\d{8}T\d{6}Z)/.exec(label);
+  if (!match) return fallback;
+  const stamp = match[1];
+  return Date.UTC(
+    Number(stamp.slice(0, 4)),
+    Number(stamp.slice(4, 6)) - 1,
+    Number(stamp.slice(6, 8)),
+    Number(stamp.slice(9, 11)),
+    Number(stamp.slice(11, 13)),
+    Number(stamp.slice(13, 15))
+  ) / 1000;
+}
+
+function rollback() {
+  const repository = git(['rev-parse', '--show-toplevel']);
+  const checkpoints = [];
+  const tags = git(['-C', repository, 'for-each-ref',
+    '--format=%(refname:short)%09%(creatordate:unix)', 'refs/tags/astack-checkpoint-*']);
+  for (const line of tags.split(/\r?\n/).filter(Boolean)) {
+    const [name, createdAt] = line.split('\t');
+    const time = Number(createdAt) || 0;
+    checkpoints.push({ type: 'tag', name, createdAt: checkpointTime(name, time) });
+  }
+  const stashes = git(['-C', repository, 'stash', 'list', '--format=%gd%x09%gs%x09%ct']);
+  for (const line of stashes.split(/\r?\n/).filter(Boolean)) {
+    const [ref, message, createdAt] = line.split('\t');
+    if (message.includes('astack-checkpoint-')) {
+      checkpoints.push({
+        type: 'stash',
+        name: ref,
+        sha: git(['-C', repository, 'rev-parse', ref]),
+        createdAt: checkpointTime(message, Number(createdAt) || 0)
+      });
+    }
+  }
+  if (!checkpoints.length) throw new Error('No astack checkpoint tag or stash found in this repository');
+  checkpoints.sort((left, right) => right.createdAt - left.createdAt);
+  const checkpoint = checkpoints[0];
+  if (git(['-C', repository, 'status', '--porcelain', '--untracked-files=all'])) {
+    const backupName = `astack-rollback-backup-${Date.now()}`;
+    git(['-C', repository, 'stash', 'push', '--include-untracked', '-m', backupName]);
+    console.log(`Saved current work as ${backupName}.`);
+  }
+  if (checkpoint.type === 'tag') {
+    git(['-C', repository, 'restore', '--source', checkpoint.name, '--staged', '--worktree', '--', '.']);
+  } else {
+    git(['-C', repository, 'stash', 'apply', '--index', checkpoint.sha]);
+  }
+  console.log(`Restored ${checkpoint.type} ${checkpoint.name}.`);
+  console.log('Record a one-line lesson in .astack/mistakes.md.');
+}
+
+function runGuard(args) {
+  let payload;
+  if (args.length) {
+    payload = { command: args.join(' ') };
+  } else {
+    if (process.stdin.isTTY) throw new Error('Provide a command argument or pipe a JSON hook payload to guard');
+    const input = fs.readFileSync(0, 'utf8');
+    if (!input.trim()) {
+      throw new Error('Provide a command argument or pipe a JSON hook payload to guard');
+    }
+    try {
+      payload = JSON.parse(input);
+    } catch {
+      throw new Error('guard input must be valid JSON');
+    }
+  }
+  const violation = guard.inspect(payload);
+  if (violation) throw new Error(`Guard blocked: ${violation}`);
+  console.log('Guard: no violations found.');
 }
 
 function parseCommandList(value, option) {
@@ -545,16 +786,34 @@ function parseSelectionArgs(args) {
   return null;
 }
 
+function parseInstallArgs(args) {
+  let hooks = false;
+  const selectionArgs = [];
+  for (const argument of args) {
+    if (argument === '--hooks') {
+      if (hooks) throw new Error('--hooks may be specified once');
+      hooks = true;
+    } else {
+      selectionArgs.push(argument);
+    }
+  }
+  return { commands: parseSelectionArgs(selectionArgs), hooks };
+}
+
 function helpText() {
   return [
-    'Usage: astack [init] [--only <commands> | --skip <commands>]',
-    '       astack update [--only <commands> | --skip <commands>]',
+    'Usage: astack [init] [--only <commands> | --skip <commands>] [--hooks]',
+    '       astack update [--only <commands> | --skip <commands>] [--hooks]',
     '       astack doctor [--links-only]',
     '       astack check',
+    '       astack state',
+    '       astack guard [command]',
+    '       astack rollback | undo',
     '       astack uninstall',
     '',
     `Workflow commands: ${wrappers.join(', ')}`,
-    'Selection applies to init/update; update and doctor reuse ~/.astack/selection.json by default.'
+    'Selection applies to init/update; update and doctor reuse ~/.astack/selection.json by default.',
+    'init --hooks installs optional Claude Code and Cursor guard hooks.'
   ].join('\n');
 }
 
@@ -565,17 +824,18 @@ function main() {
     return;
   }
 
-  const commands = new Set(['init', 'update', 'doctor', 'check', 'uninstall']);
+  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'guard', 'rollback', 'undo', 'uninstall']);
   let command = 'init';
   if (args.length && commands.has(args[0])) {
     command = args.shift();
   } else if (args.length && !args[0].startsWith('-')) {
-    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, or uninstall.`);
+    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, guard, rollback, or uninstall.`);
   }
 
   if (command === 'init' || command === 'update') {
-    const selected = parseSelectionArgs(args) || (command === 'update' ? readSelection() : [...wrappers]);
-    install(selected);
+    const parsed = parseInstallArgs(args);
+    const selected = parsed.commands || (command === 'update' ? readSelection() : [...wrappers]);
+    install(selected, { hooks: parsed.hooks });
   } else if (command === 'doctor') {
     const linksOnly = args.length === 1 && args[0] === '--links-only';
     if (args.length && !linksOnly) throw new Error('Unexpected argument for doctor');
@@ -590,6 +850,14 @@ function main() {
       console.error(`astack: ${error.message}`);
       process.exitCode = 1;
     });
+  } else if (command === 'state') {
+    if (args.length) throw new Error('Unexpected arguments');
+    initializeProjectState();
+  } else if (command === 'guard') {
+    runGuard(args);
+  } else if (command === 'rollback' || command === 'undo') {
+    if (args.length) throw new Error('Unexpected arguments');
+    rollback();
   } else if (command === 'uninstall') {
     if (args.length) throw new Error('Unexpected arguments');
     uninstall();
