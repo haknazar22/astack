@@ -1,0 +1,23 @@
+{
+  "name": "astack",
+  "version": "1.0.0",
+  "description": "Zero-bloat multi-editor workflow router for VS Code, Codex, Cursor, and Claude Code.",
+  "bin": {
+    "astack": "./bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "skills/",
+    "AGENTS.md",
+    "registry.json",
+    "README.md"
+  ],
+  "keywords": ["codex", "vscode", "cursor", "claude-code", "agent-skills", "ai-workflow"],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/cli.test.js"
+  }
+}
