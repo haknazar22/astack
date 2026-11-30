@@ -2,9 +2,9 @@
 # astack — Lightweight Multi-Editor Workflow Router
 `astack` routes 5 commands (`/start` or `$start`, `/ideation`, `/build`, `/test`, `/ship`) directly to specialist upstream skills:
 - `start` — Checks repo/STATE.md, excludes `.astack/` from git status, and routes to the right step.
-- `ideation` — Primary: `gstack` (`office-hours`, `autoplan`). Secondary: `mattpocock/skills` (`grill-with-docs` / `grill-me`) for edge-case gaps. Outputs lean `docs/SPEC.md` (≤60 lines) & `docs/PLAN.md` (≤50 lines).
+- `ideation` — Primary: `gstack` (`office-hours`, `autoplan`, conditional `plan-design-review` for UI plans). Secondary: `mattpocock/skills` (`grill-with-docs` / `grill-me`) for edge-case gaps. Outputs lean `docs/SPEC.md` (≤60 lines) & `docs/PLAN.md` (≤50 lines).
 - `build` — `mattpocock/skills` (`wayfinder`) + `impeccable` + `pstack` (`poteto-mode`, `architect`).
-- `test` — `vercel-labs/agent-browser` + `gstack` (`qa`) + `impeccable` (`critique`), or `pstack` (`create-verification-skill`) for APIs/CLIs.
+- `test` — `vercel-labs/agent-browser` + `gstack` (`qa`, conditional `benchmark` for performance checks) + `impeccable` (`critique`), or `pstack` (`create-verification-skill`) for APIs/CLIs.
 - `ship` — `gstack` (`careful`, `gstack-ship`) + saves ≤3 learned rules to project instructions.
 
 Mandatory AI Execution Rules:

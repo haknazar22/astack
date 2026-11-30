@@ -7,7 +7,7 @@ $AgentSkills = "$HOME\.agents\skills"
 $VsCodeInst = "$HOME\.github\copilot-instructions.md"
 $CodexAgents = "$HOME\.codex\AGENTS.md"
 $Repo = "https://github.com/haknazar22/astack.git"
-$AllSkills = @("start","ideation","build","test","ship","office-hours","autoplan","qa","careful","poteto-mode","architect","deslop","create-verification-skill","grill-me","grill-with-docs","wayfinder","frontend-design","polish","critique","agent-browser")
+$AllSkills = @("start","ideation","build","test","ship","office-hours","autoplan","plan-design-review","benchmark","qa","careful","poteto-mode","architect","deslop","create-verification-skill","grill-me","grill-with-docs","wayfinder","frontend-design","polish","critique","agent-browser")
 
 function Invoke-Git {
   & git @args
@@ -73,7 +73,7 @@ function Sync-Sparse($Name, $Url, [string[]]$Paths) {
 }
 
 Write-Host "Pulling selected upstream skills (gstack prioritized)..."
-Sync-Sparse "gstack" "https://github.com/garrytan/gstack.git" @("/office-hours","/autoplan","/qa","/careful","/ship","/gstack-ship")
+Sync-Sparse "gstack" "https://github.com/garrytan/gstack.git" @("/office-hours","/autoplan","/plan-design-review","/benchmark","/qa","/careful","/ship","/gstack-ship")
 Sync-Sparse "pstack" "https://github.com/backnotprop/pstack.git" @("/skills/poteto-mode","/skills/architect","/skills/deslop","/skills/create-verification-skill")
 Sync-Sparse "pocock" "https://github.com/mattpocock/skills.git" @("/grill-me","/grill-with-docs","/wayfinder","/skills/grill-me","/skills/grill-with-docs","/skills/wayfinder")
 Sync-Sparse "impeccable" "https://github.com/pbakaus/impeccable.git" @("/skills/frontend-design","/skills/polish","/skills/critique","/frontend-design","/polish","/critique")
@@ -90,7 +90,7 @@ function Link-Skill($Src, $Name) {
 }
 
 foreach ($s in @("grill-me","grill-with-docs","wayfinder")) { Link-Skill "$HomeDir\src\pocock\$s" $s; Link-Skill "$HomeDir\src\pocock\skills\$s" $s }
-foreach ($s in @("office-hours","autoplan","qa","careful","ship")) { Link-Skill "$HomeDir\src\gstack\$s" $s }
+foreach ($s in @("office-hours","autoplan","plan-design-review","benchmark","qa","careful","ship")) { Link-Skill "$HomeDir\src\gstack\$s" $s }
 if (-not (Test-Path "$VsCodeSkills\ship")) { Link-Skill "$HomeDir\src\gstack\gstack-ship" "ship" }
 foreach ($s in @("poteto-mode","architect","deslop","create-verification-skill")) { Link-Skill "$HomeDir\src\pstack\skills\$s" $s }
 foreach ($s in @("frontend-design","polish","critique")) { Link-Skill "$HomeDir\src\impeccable\$s" $s; Link-Skill "$HomeDir\src\impeccable\skills\$s" $s }

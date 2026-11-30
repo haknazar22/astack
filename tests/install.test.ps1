@@ -37,7 +37,7 @@ function global:git {
     $Name = Split-Path $Target -Leaf
     $Paths = switch ($Name) {
       "repo" { @("skills\start","skills\ideation","skills\build","skills\test","skills\ship") }
-      "gstack" { @("office-hours","autoplan","qa","careful","gstack-ship") }
+      "gstack" { @("office-hours","autoplan","plan-design-review","benchmark","qa","careful","gstack-ship") }
       "pstack" { @("skills\poteto-mode","skills\architect","skills\deslop","skills\create-verification-skill") }
       "pocock" { @("grill-me","grill-with-docs","wayfinder") }
       "impeccable" { @("frontend-design","polish","critique") }

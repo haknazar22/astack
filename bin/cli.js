@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
+const { recordSyncState, checkUpstreamUpdates } = require('./update-check');
 
 const root = path.resolve(__dirname, '..');
 const home = os.homedir();
@@ -189,6 +190,7 @@ function install() {
   fs.writeFileSync(manifestFile, JSON.stringify([...skills.keys()], null, 2) + '\n');
   writeInstructions(changes);
   doctor();
+  recordSyncState();
 }
 
 function doctor() {
@@ -240,8 +242,18 @@ try {
   if (process.argv.length > 3) throw new Error('Unexpected arguments');
   if (command === 'init' || command === 'update') install();
   else if (command === 'doctor') doctor();
+  else if (command === 'check') {
+    checkUpstreamUpdates({ force: false }).then(({ updates }) => {
+      if (updates.length) {
+        console.log(`Upstream updates available (${updates.join(', ')}). Run: npx github:haknazar22/astack update`);
+      }
+    }).catch(error => {
+      console.error(`astack: ${error.message}`);
+      process.exitCode = 1;
+    });
+  }
   else if (command === 'uninstall') uninstall();
-  else throw new Error(`Unknown command: ${command}. Use init, update, doctor, or uninstall.`);
+  else throw new Error(`Unknown command: ${command}. Use init, update, doctor, check, or uninstall.`);
 } catch (error) {
   console.error(`astack: ${error.message}`);
   process.exitCode = 1;

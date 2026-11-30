@@ -19,6 +19,7 @@ function fixture(t) {
   fs.mkdirSync(home);
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
   fs.copyFileSync(cli, path.join(pkg, 'bin', 'cli.js'));
+  fs.copyFileSync(path.resolve(__dirname, '..', 'bin', 'update-check.js'), path.join(pkg, 'bin', 'update-check.js'));
   fs.writeFileSync(path.join(pkg, 'AGENTS.md'), '<!-- BEGIN ASTACK -->\nastack instructions\n<!-- END ASTACK -->\n');
   for (const name of wrappers) {
     const dir = path.join(pkg, 'skills', name);
@@ -79,6 +80,14 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   fs.mkdirSync(path.dirname(instructions), { recursive: true });
   fs.writeFileSync(instructions, 'my instructions\n');
   command('init');
+  assert.equal(command('check').stdout, '');
+  const updateCache = path.join(home, '.astack', 'update-cache.json');
+  const cache = JSON.parse(fs.readFileSync(updateCache, 'utf8'));
+  cache.lastCheckedAt = Date.now();
+  cache.availableUpdates = ['owner/repo'];
+  fs.writeFileSync(updateCache, JSON.stringify(cache));
+  assert.equal(command('check').stdout,
+    'Upstream updates available (owner/repo). Run: npx github:haknazar22/astack update\n');
   command('update');
   for (const dir of dirs) {
     assert.equal(fs.readFileSync(path.join(home, dir, 'skills', 'shared', 'SKILL.md'), 'utf8'), 'second');

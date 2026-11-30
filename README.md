@@ -20,13 +20,16 @@ npx github:haknazar22/astack
 ```sh
 npx github:haknazar22/astack update
 npx github:haknazar22/astack doctor
+npx github:haknazar22/astack check
 npx github:haknazar22/astack uninstall
 ```
 
 `init` is the default. `update` refreshes the selected upstream checkouts.
 Doctor verifies the skill links, not whether an editor loads them or the upstream
-tools are runnable. Uninstall removes astack-owned links and instruction blocks
-and deletes `~/.astack`. Modified checkouts and unrelated skill paths are protected.
+tools are runnable. `check` looks for upstream commits newer than the last sync;
+results are cached for seven days, and network failures are ignored. Uninstall
+removes astack-owned links and instruction blocks and deletes `~/.astack`.
+Modified checkouts and unrelated skill paths are protected.
 
 The CLI has no npm dependencies; upstream skills can have their own prerequisites.
 In particular, [gstack's installation and setup](https://github.com/garrytan/gstack)
@@ -52,9 +55,9 @@ are loaded; verify discovery in a new chat and configure the editor if needed.
 | VS Code Chat | Codex | What It Routes To |
 | :--- | :--- | :--- |
 | **`/start`** | **`$start`** | Detects project state, hides `.astack/` from git status, and launches the next step. |
-| **`/ideation`** | **`$ideation`** | `gstack` (`office-hours`, `autoplan`) + `mattpocock/skills` (`grill-with-docs` / `grill-me`) for a lean spec and plan. |
+| **`/ideation`** | **`$ideation`** | `gstack` (`office-hours`, `autoplan`, conditional `plan-design-review` for UI plans) + `mattpocock/skills` (`grill-with-docs` / `grill-me`) for a lean spec and plan. |
 | **`/build`** | **`$build`** | `wayfinder` + `impeccable` + `pstack` (`poteto-mode`, `architect`). |
-| **`/test`** | **`$test`** | `vercel-labs/agent-browser` + `gstack` (`qa`) + `impeccable` (`critique`), or `pstack` (`create-verification-skill`) with an auto-fix loop. |
+| **`/test`** | **`$test`** | `vercel-labs/agent-browser` + `gstack` (`qa`, conditional `benchmark` for performance checks) + `impeccable` (`critique`), or `pstack` (`create-verification-skill`) with an auto-fix loop. |
 | **`/ship`** | **`$ship`** | `gstack` (`careful`, `gstack-ship`) + learned project rules. |
 
 *Conflict precedence: `gstack` always overrides `mattpocock/skills` on any overlap.*

@@ -7,7 +7,7 @@ VSCODE_INSTRUCTIONS="$HOME/.github/copilot-instructions.md"
 CODEX_AGENTS="$HOME/.codex/AGENTS.md"
 REPO="https://github.com/haknazar22/astack.git"
 
-ALL_SKILLS="start ideation build test ship office-hours autoplan qa careful poteto-mode architect deslop create-verification-skill grill-me grill-with-docs wayfinder frontend-design polish critique agent-browser"
+ALL_SKILLS="start ideation build test ship office-hours autoplan plan-design-review benchmark qa careful poteto-mode architect deslop create-verification-skill grill-me grill-with-docs wayfinder frontend-design polish critique agent-browser"
 
 if [ "${1:-}" = "--uninstall" ]; then
   for s in $ALL_SKILLS; do
@@ -39,7 +39,7 @@ sync() {
 }
 
 echo "⚡ Pulling ONLY cherry-picked MVP skills (gstack prioritized)..."
-sync gstack https://github.com/garrytan/gstack.git /office-hours /autoplan /qa /careful /ship /gstack-ship
+sync gstack https://github.com/garrytan/gstack.git /office-hours /autoplan /plan-design-review /benchmark /qa /careful /ship /gstack-ship
 sync pstack https://github.com/backnotprop/pstack.git /skills/poteto-mode /skills/architect /skills/deslop /skills/create-verification-skill
 sync pocock https://github.com/mattpocock/skills.git /grill-me /grill-with-docs /wayfinder /skills/grill-me /skills/grill-with-docs /skills/wayfinder
 sync impeccable https://github.com/pbakaus/impeccable.git /skills/frontend-design /skills/polish /skills/critique /frontend-design /polish /critique
@@ -52,7 +52,7 @@ link() {
   fi
 }
 for s in grill-me grill-with-docs wayfinder; do link "$HOME_DIR/src/pocock/$s" "$s"; link "$HOME_DIR/src/pocock/skills/$s" "$s"; done
-for s in office-hours autoplan qa careful ship; do link "$HOME_DIR/src/gstack/$s" "$s"; done
+for s in office-hours autoplan plan-design-review benchmark qa careful ship; do link "$HOME_DIR/src/gstack/$s" "$s"; done
 [ ! -e "$VSCODE_SKILLS/ship" ] && link "$HOME_DIR/src/gstack/gstack-ship" "ship"
 for s in poteto-mode architect deslop create-verification-skill; do link "$HOME_DIR/src/pstack/skills/$s" "$s"; done
 for s in frontend-design polish critique; do link "$HOME_DIR/src/impeccable/$s" "$s"; link "$HOME_DIR/src/impeccable/skills/$s" "$s"; done
