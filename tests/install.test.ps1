@@ -40,7 +40,9 @@ function global:git {
       "gstack" { @("office-hours","plan-ceo-review","plan-eng-review","autoplan","qa","careful","ship","gstack-ship") }
       "pocock" { @("skills\productivity\grill-me") }
       "pstack" { @("skills\poteto-mode","skills\architect","skills\how","skills\blast-radius","skills\create-verification-skill","skills\benchmark-checklist","skills\unslop") }
-      "superpowers" { @("skills\systematic-debugging") }
+      "context7" { @("skills\find-docs") }
+      "superpowers" { @("skills\systematic-debugging","skills\writing-plans","skills\test-driven-development","skills\subagent-driven-development") }
+      "vercel-agent-skills" { @("skills\react-best-practices") }
       "impeccable" { @(".agents\skills\impeccable",".agents\skills\critique","skills\critique","critique") }
       "agent-browser" { @("skills\agent-browser") }
     }
@@ -91,6 +93,10 @@ Assert (Test-Path -LiteralPath "$HOME\.agents\skills\start\SKILL.md") "Agent ski
 Assert (Test-Path -LiteralPath "$HOME\.github\skills\ship\SKILL.md") "Ship skill was not linked."
 Assert ([System.IO.File]::ReadAllText($Instructions).StartsWith($Original)) "Existing instructions were changed."
 Assert ([System.IO.File]::ReadAllText($Instructions) -eq $InstalledInstructions) "Repeated installation changed instructions."
+foreach ($Path in @("/skills/find-docs","/skills/writing-plans","/skills/test-driven-development",
+    "/skills/subagent-driven-development","/skills/react-best-practices")) {
+  Assert ([bool]($global:GitCalls | Where-Object { $_ -contains $Path })) "Sparse checkout omitted $Path."
+}
 Write-Output "Install and update: passed"
 
 $global:Dirty = $true

@@ -99,12 +99,12 @@ The CLI also links `~/.github/skills` for compatibility. It writes marked instru
 The only user-facing astack skills are `/start`, `/ideation`, `/build`, `/test`, and `/ship`. The installer links these five wrappers and keeps upstream skills under `~/.astack/src/`, not in the editor's skill list. Each wrapper checks task context and reads only matching upstream instructions:
 
 - `/start` detects project state and routes to `/ideation` or `/build`.
-- `/ideation` uses gstack `office-hours`, `plan-ceo-review`, and `plan-eng-review`; it can use `autoplan` instead of the two reviews, and `grill-me` when requested or needed to resolve critical ambiguity.
-- `/build` always uses pstack `poteto-mode`; it adds `how` for unfamiliar code, `architect` for multi-file changes, and `blast-radius` before shared-helper edits. UI work adds Impeccable, and repeated failed fixes trigger Superpowers `systematic-debugging`.
+- `/ideation` runs gstack `office-hours` first, then uses registered Pocock `grill-me` only for unresolved product ambiguity or an explicit challenge request. Context7 `find-docs` grounds third-party APIs only; gstack's CEO/engineering reviews (or requested `autoplan`) own scope and architecture. Superpowers `writing-plans` only slices the approved plan into atomic tasks.
+- `/build` always follows pstack `poteto-mode` for style, safety, verification, and cleanup. It routes pstack `how`, `architect`, and `blast-radius` by code context; Superpowers TDD/debugging/subagent skills by task or failure; Vercel `react-best-practices` for React/Next.js; and Impeccable for visual polish. These sub-routines never override pstack.
 - `/test` always uses pstack `create-verification-skill`; UI changes add `agent-browser`, gstack `qa`, and Impeccable `critique`. Performance checks use pstack `benchmark-checklist`; repeated test-fix failures trigger Superpowers `systematic-debugging`.
 - `/ship` uses pstack `unslop` for docs and PR text, then gstack `careful` and `ship` for staged-file checks and final delivery.
 
-`gstack` leads idea and architecture work; `pstack` leads coding, verification, and cleanup. UI and browser guidance loads only when relevant.
+`gstack` leads ideation scope and architecture; `pstack` leads build, test, and ship execution. Context7, Superpowers, Vercel, and Impeccable load only as scoped sub-routines and never replace those authorities. UI and browser guidance loads only when relevant.
 
 ### astack-owned prompt size
 
@@ -113,21 +113,21 @@ Measured word counts include wrapper frontmatter and Markdown. Token counts are 
 | astack prompt | Words | Estimated tokens |
 | :--- | ---: | ---: |
 | `/start` wrapper | 73 | ~97 |
-| `/ideation` wrapper | 77 | ~102 |
-| `/build` wrapper | 76 | ~101 |
+| `/ideation` wrapper | 100 | ~133 |
+| `/build` wrapper | 98 | ~130 |
 | `/test` wrapper | 68 | ~90 |
 | `/ship` wrapper | 60 | ~80 |
 | Default global instruction block | 117 | ~156 |
 
-The wrappers total 354 words; the global block is 117 words. Each wrapper is at most 100 words, and the global block is at most 130 words. The global block is shared by `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md`.
+The wrappers total 399 words; the global block is 117 words. Each wrapper is at most 100 words, and the global block is at most 130 words. The global block is shared by `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md`.
 
 ## Workflow lifecycle
 
 ```mermaid
 flowchart LR
     start["/start<br/>astack wrapper<br/>State detection and routing"]
-    ideation["/ideation<br/>Research + blueprint<br/>Optional: office-hours / autoplan / grill-me<br/>gstack: plan-ceo-review + plan-eng-review"]
-    build["/build<br/>pstack: poteto-mode primary<br/>architect: multi-file<br/>impeccable: UI only"]
+    ideation["/ideation<br/>gstack: office-hours → reviews<br/>Context7: third-party APIs only<br/>Superpowers: approved-plan task slicing"]
+    build["/build<br/>pstack: execution authority<br/>Superpowers + Vercel: conditional<br/>Impeccable: visual polish only"]
     test["/test<br/>pstack: create-verification-skill primary<br/>agent-browser + gstack: qa<br/>impeccable: critique; benchmark conditional"]
     ship["/ship<br/>gstack: careful, gstack-ship<br/>Learned project rules"]
     start --> ideation --> build --> test --> ship
@@ -142,8 +142,10 @@ The CLI has no npm dependencies. It sparse-clones background skill files instead
 - [garrytan/gstack](https://github.com/garrytan/gstack)
 - [mattpocock/skills](https://github.com/mattpocock/skills)
 - [backnotprop/pstack](https://github.com/backnotprop/pstack)
+- [upstash/context7](https://github.com/upstash/context7)
 - [obra/superpowers](https://github.com/obra/superpowers)
 - [pbakaus/impeccable](https://github.com/pbakaus/impeccable)
+- [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills)
 - [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser)
 
 Recommend an upstream skill through the [Skill Recommendation Issue](https://github.com/haknazar22/astack/issues/new?template=skill-recommendation.yml).

@@ -41,6 +41,9 @@ sync() {
 echo "⚡ Pulling ONLY cherry-picked MVP skills (gstack prioritized)..."
 sync gstack https://github.com/garrytan/gstack.git /office-hours /autoplan /plan-design-review /benchmark /qa /careful /ship /gstack-ship
 sync pstack https://github.com/backnotprop/pstack.git /skills/poteto-mode /skills/architect /skills/deslop /skills/create-verification-skill
+sync context7 https://github.com/upstash/context7.git /skills/find-docs
+sync superpowers https://github.com/obra/superpowers.git /skills/systematic-debugging /skills/writing-plans /skills/test-driven-development /skills/subagent-driven-development
+sync vercel-agent-skills https://github.com/vercel-labs/agent-skills.git /skills/react-best-practices
 sync pocock https://github.com/mattpocock/skills.git /grill-me /grill-with-docs /wayfinder /skills/grill-me /skills/grill-with-docs /skills/wayfinder
 sync impeccable https://github.com/pbakaus/impeccable.git /skills/frontend-design /skills/polish /skills/critique /frontend-design /polish /critique
 sync agent-browser https://github.com/vercel-labs/agent-browser.git /skills/agent-browser /agent-browser

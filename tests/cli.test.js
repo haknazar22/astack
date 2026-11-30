@@ -15,9 +15,10 @@ test('registry maps every workflow to registered upstream skills', () => {
   const registry = require('../registry.json');
   const upstreamSkills = new Set(Object.values(registry.sources).flatMap(source => Object.keys(source.skills)));
   assert.deepEqual(Object.keys(registry.commandSkills).sort(), [...wrappers].sort());
-  assert.deepEqual(registry.precedence, ['gstack', 'pocock', 'pstack', 'superpowers', 'impeccable', 'agent-browser']);
+  assert.deepEqual(registry.precedence,
+    ['gstack', 'pstack', 'pocock', 'context7', 'superpowers', 'vercel-agent-skills', 'impeccable', 'agent-browser']);
   assert.deepEqual(Object.keys(registry.sources).sort(),
-    ['agent-browser', 'gstack', 'impeccable', 'pocock', 'pstack', 'superpowers']);
+    ['agent-browser', 'context7', 'gstack', 'impeccable', 'pocock', 'pstack', 'superpowers', 'vercel-agent-skills']);
   for (const [command, skills] of Object.entries(registry.commandSkills)) {
     assert.ok(Array.isArray(skills), `${command} must map to a skill list`);
     for (const skill of skills) assert.ok(upstreamSkills.has(skill), `${command} references unregistered skill ${skill}`);
@@ -29,21 +30,34 @@ test('workflows route only the requested background skills', () => {
   const root = path.resolve(__dirname, '..');
   assert.deepEqual(registry.commandSkills.start, []);
   assert.deepEqual(registry.commandSkills.ideation,
-    ['office-hours', 'plan-ceo-review', 'plan-eng-review', 'autoplan', 'grill-me']);
+    ['office-hours', 'grill-me', 'find-docs', 'plan-ceo-review', 'plan-eng-review', 'autoplan', 'writing-plans']);
   assert.deepEqual(registry.commandSkills.build,
-    ['poteto-mode', 'architect', 'how', 'blast-radius', 'systematic-debugging', 'impeccable']);
+    ['poteto-mode', 'architect', 'how', 'blast-radius', 'systematic-debugging', 'test-driven-development',
+      'subagent-driven-development', 'react-best-practices', 'impeccable']);
   assert.deepEqual(registry.commandSkills.test,
     ['create-verification-skill', 'systematic-debugging', 'benchmark-checklist', 'agent-browser', 'qa', 'critique']);
   assert.deepEqual(registry.commandSkills.ship, ['unslop', 'careful', 'gstack-ship']);
   assert.equal(registry.sources.pstack.skills['poteto-mode'][0], 'skills/poteto-mode');
   assert.deepEqual(registry.sources.pocock.skills['grill-me'], ['skills/productivity/grill-me']);
+  assert.deepEqual(registry.sources.context7.skills['find-docs'], ['skills/find-docs']);
+  assert.deepEqual(registry.sources.superpowers.skills['writing-plans'], ['skills/writing-plans']);
+  assert.deepEqual(registry.sources.superpowers.skills['test-driven-development'], ['skills/test-driven-development']);
+  assert.deepEqual(registry.sources.superpowers.skills['subagent-driven-development'], ['skills/subagent-driven-development']);
+  assert.deepEqual(registry.sources['vercel-agent-skills'].skills['react-best-practices'],
+    ['skills/react-best-practices']);
   assert.deepEqual(registry.sources.impeccable.skills.critique,
     ['.agents/skills/impeccable']);
 
   const build = fs.readFileSync(path.join(root, 'skills', 'build', 'SKILL.md'), 'utf8');
+  const ideation = fs.readFileSync(path.join(root, 'skills', 'ideation', 'SKILL.md'), 'utf8');
   const verification = fs.readFileSync(path.join(root, 'skills', 'test', 'SKILL.md'), 'utf8');
   assert.match(build, /poteto-mode/);
+  assert.match(build, /test-driven-development/);
+  assert.match(build, /react-best-practices/);
+  assert.match(build, /pstack rules in every sub-agent prompt/);
   assert.doesNotMatch(build, /wayfinder|Receipt/);
+  assert.match(ideation, /gstack owns scope\/cuts\/trade-offs\/architecture/);
+  assert.match(ideation, /no feature or scope\/architecture changes/);
   assert.match(verification, /create-verification-skill/);
   assert.match(verification, /benchmark-checklist/);
 });

@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "precedence": ["gstack", "pocock", "pstack", "superpowers", "impeccable", "agent-browser"],
+  "precedence": ["gstack", "pstack", "pocock", "context7", "superpowers", "vercel-agent-skills", "impeccable", "agent-browser"],
   "commandSkills": {
     "start": [],
-    "ideation": ["office-hours", "plan-ceo-review", "plan-eng-review", "autoplan", "grill-me"],
-    "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "impeccable"],
+    "ideation": ["office-hours", "grill-me", "find-docs", "plan-ceo-review", "plan-eng-review", "autoplan", "writing-plans"],
+    "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "test-driven-development", "subagent-driven-development", "react-best-practices", "impeccable"],
     "test": ["create-verification-skill", "systematic-debugging", "benchmark-checklist", "agent-browser", "qa", "critique"],
     "ship": ["unslop", "careful", "gstack-ship"]
   },
@@ -83,11 +83,28 @@
         "unslop": ["skills/unslop"]
       }
     },
+    "context7": {
+      "repo": "https://github.com/upstash/context7.git",
+      "prerequisites": [],
+      "skills": {
+        "find-docs": ["skills/find-docs"]
+      }
+    },
     "superpowers": {
       "repo": "https://github.com/obra/superpowers.git",
       "prerequisites": [],
       "skills": {
-        "systematic-debugging": ["skills/systematic-debugging"]
+        "systematic-debugging": ["skills/systematic-debugging"],
+        "writing-plans": ["skills/writing-plans"],
+        "test-driven-development": ["skills/test-driven-development"],
+        "subagent-driven-development": ["skills/subagent-driven-development"]
+      }
+    },
+    "vercel-agent-skills": {
+      "repo": "https://github.com/vercel-labs/agent-skills.git",
+      "prerequisites": [],
+      "skills": {
+        "react-best-practices": ["skills/react-best-practices"]
       }
     },
     "impeccable": {
