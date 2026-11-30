@@ -14,9 +14,9 @@ them. Upstream authors retain ownership of their work.
    root.
 2. Add the source name to `precedence`. Sources are checked in order; later sources
    take precedence when they provide the same skill name.
-3. Add the upstream skill names to the appropriate `commandSkills` entries
-   (`ideation`, `build`, `test`, or `ship`). `start` is astack's own workflow and
-   has no upstream skills by default.
+3. Add background skill names to the appropriate `commandSkills` entries, then
+   update the wrapper to load each only when its context matches. Installers must
+   link only the five astack workflows, never upstream skill names.
 4. Update the corresponding thin wrapper under `skills/` if the workflow or
    instructions change. Do not copy upstream skill code into this repository.
 5. Run the test suites:

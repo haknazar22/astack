@@ -1,6 +1,5 @@
 ---
 name: test
-description: Verifies changes with pstack's repro-first harness.
+description: Verifies the change and routes any remaining work.
 ---
-Lead with `pstack/create-verification-skill`: reproduce the issue, build an executable verification harness, and run it. For browser/UI checks, add `vercel-labs/agent-browser`, `gstack/qa`, and `impeccable/critique`; use `benchmark` only for performance work.
-Never weaken tests or disable checks. After three post-repro fix attempts, stop and ask; preserve pstack's reproduction harness. Hand off to `/ship`.
+Always follow `~/.astack/src/pstack/skills/create-verification-skill/SKILL.md`. If a test failure remains after two fix attempts, read `~/.astack/src/superpowers/skills/systematic-debugging/SKILL.md`. For UI changes, use `~/.astack/src/agent-browser/skills/agent-browser/SKILL.md` and `~/.astack/src/gstack/qa/SKILL.md`, then read `~/.astack/src/impeccable/.agents/skills/impeccable/reference/critique.md`. For performance checks, read `~/.astack/src/pstack/skills/benchmark-checklist/SKILL.md`. Load only matching files and never expose upstream commands. Report test results honestly, update `.astack/STATE.md`, and recommend `/ship` when green or `/build` when structural fixes remain.

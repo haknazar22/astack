@@ -1,7 +1,5 @@
 ---
 name: start
-description: Captures an app idea and routes the project to ideation.
+description: Detects project context and routes to the next astack workflow.
 ---
-1. Add `.astack/` to `.git/info/exclude`; initialize missing `.astack/STATE.md` and `.astack/mistakes.md` (`astack state` when available).
-2. Inspect project and state. Record the user's app idea in `.astack/STATE.md`, preserving notes; if absent or unclear, ask one focused question.
-3. Report State / Last Step / Next Command. Route app ideas to `/ideation`; recommend `/clear`. Do not implement.
+Detect the stack and inspect the task. Create `.astack/STATE.md` and `.astack/mistakes.md` if missing, and exclude `.astack/` through `.git/info/exclude`; preserve existing notes. Save a five-line handoff: `Goal`, `Decisions`, `Modified Files`, `Open Blockers`, `Next Command`. Route a small planned fix to `/build`; otherwise route new product work to `/ideation`. Give one plain-English mentor tip in one sentence. Do not implement.

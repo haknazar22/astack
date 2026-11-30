@@ -194,10 +194,10 @@ function resolvedSkills(commands) {
     for (const skill of selected) {
       const candidates = source.skills[skill];
       safeName(skill);
-      const target = candidates.map(candidate => path.join(dir, candidate))
-        .find(candidate => fs.existsSync(path.join(candidate, 'SKILL.md')));
-      if (!target) throw new Error(`Missing ${name}/${skill}; tried: ${candidates.join(', ')}`);
-      skills.set(skill, target);
+      if (!candidates.map(candidate => path.join(dir, candidate))
+        .some(candidate => fs.existsSync(path.join(candidate, 'SKILL.md')))) {
+        throw new Error(`Missing ${name}/${skill}; tried: ${candidates.join(', ')}`);
+      }
     }
   }
   for (const wrapper of commands) skills.set(wrapper, path.join(store, 'skills', wrapper));

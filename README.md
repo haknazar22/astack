@@ -94,71 +94,46 @@ The zero-dependency guard is installed at `~/.astack/guard.js`. Use `npx astack 
 
 The CLI also links `~/.github/skills` for compatibility. It writes marked instruction blocks to `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md`. Editor versions and settings determine which locations are loaded; verify discovery in a new chat and configure the editor if needed.
 
-## Token & Model Management
+## Five workflows, automatic routing
 
-astack uses progressive disclosure: its global instruction block stays small, the active wrapper is loaded when you invoke a workflow, and wrappers read upstream `SKILL.md` files only when needed. Optional skills such as `plan-design-review` and `benchmark` are loaded only when their conditions apply. Editors may expose skill descriptions earlier, so actual startup cost varies by editor.
+The only user-facing astack skills are `/start`, `/ideation`, `/build`, `/test`, and `/ship`. The installer links these five wrappers and keeps upstream skills under `~/.astack/src/`, not in the editor's skill list. Each wrapper checks task context and reads only matching upstream instructions. `gstack` leads idea and architecture work; `pstack` leads coding, verification, and cleanup. UI and browser guidance loads only when relevant.
 
 ### astack-owned prompt size
 
-Measured word counts include wrapper frontmatter and Markdown. Token counts are rough estimates rounded from `words × 1.33`, not tokenizer output. Counts use whitespace-separated words. The five wrappers total 324 words; the global block is 93 words.
+Measured word counts include wrapper frontmatter and Markdown. Token counts are rough estimates rounded from `words × 1.33`, not tokenizer output. Counts use whitespace-separated words. `npm test` checks the word totals and limits.
 
 | astack prompt | Words | Estimated tokens |
 | :--- | ---: | ---: |
-| `/start` wrapper | 70 | ~93 |
-| `/ideation` wrapper | 90 | ~120 |
-| `/build` wrapper | 63 | ~84 |
-| `/test` wrapper | 61 | ~81 |
-| `/ship` wrapper | 40 | ~53 |
-| Default global instruction block | 93 | ~124 |
+| `/start` wrapper | 73 | ~97 |
+| `/ideation` wrapper | 67 | ~89 |
+| `/build` wrapper | 76 | ~101 |
+| `/test` wrapper | 68 | ~90 |
+| `/ship` wrapper | 60 | ~80 |
+| Default global instruction block | 117 | ~156 |
 
-The global block is under ~130 words / ~180 estimated tokens. It is the same size in `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md` when all workflows are selected. Selecting fewer workflows does not change it.
-
-### Heaviest workflows
-
-These are rough upstream instruction sizes, not a prediction of total conversation usage. Outputs, tool results, browser snapshots, and sub-agents add more.
-
-- **`/ideation` — research and blueprint first.** Load `office-hours`, `autoplan`, or `grill-me` only when requested or critical logic is ambiguous.
-- **`/build` — pstack leads implementation.** Use `pstack/architect` for multi-file structure and `impeccable` only for UI work.
-- **`/test` — pstack leads verification.** `create-verification-skill` starts with reproduction; browser checks may add agent-browser, gstack/qa, and impeccable/critique. `benchmark` is performance-only.
-- **`/ship` — release checks.** Use `gstack/careful`, `gstack-ship`, and `.astack/mistakes.md`.
-
-### Reset context between phases
-
-After `/ideation` writes the spec and plan, run `/clear` (if supported) or open a fresh chat before `/build`. Clear or start fresh again before `/test`. This keeps prior multi-thousand-word skill instructions from accumulating in the context window or triggering early compaction. `/start` and the `/ideation` and `/build` wrappers remind you at handoff.
-
-### Suggested model tiers
-
-Use the closest available model in your editor; model names and availability can change.
-
-| Command | Recommended tier | Examples |
-| :--- | :--- | :--- |
-| `/start` | Fast / lightweight | Claude Haiku 4.5, GPT-5-mini, Codex-mini |
-| `/ideation` | High-reasoning frontier | Claude Opus 4.6, GPT-5.2, o3 |
-| `/build` | Balanced coding workhorse | Claude Sonnet 4.6, GPT-5.2-Codex |
-| `/test` | Balanced coding model | Claude Sonnet 4.6, GPT-5.2-Codex |
-| `/ship` | Fast or balanced | Claude Sonnet 4.6, Claude Haiku 4.5 |
+The wrappers total 344 words; the global block is 117 words. Each wrapper is at most 100 words, and the global block is at most 130 words. The global block is shared by `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md`.
 
 ## Workflow lifecycle
 
 ```mermaid
 flowchart LR
-    start["/start<br/>astack wrapper<br/>State detection and routing"]
-    ideation["/ideation<br/>Research + blueprint<br/>Optional: office-hours / autoplan / grill-me"]
-    build["/build<br/>pstack: poteto-mode primary<br/>architect: multi-file<br/>impeccable: UI only"]
-    test["/test<br/>pstack: create-verification-skill primary<br/>agent-browser + gstack: qa<br/>impeccable: critique; benchmark conditional"]
-    ship["/ship<br/>gstack: careful, gstack-ship<br/>Learned project rules"]
+    start["/start<br/>Detect context + route"]
+    ideation["/ideation<br/>Plan product or fix"]
+    build["/build<br/>Implement change"]
+    test["/test<br/>Verify change"]
+    ship["/ship<br/>Prepare release"]
     start --> ideation --> build --> test --> ship
 ```
 
-**Conflict precedence:** In `/build` and `/test`, `pstack` has primary authority for implementation and verification; conditional specialists supplement rather than replace its native loops. The registry's source order resolves duplicate skill names elsewhere. The astack wrapper is named `ship`; the upstream gstack skill is linked as `gstack-ship`.
+After `/ideation`, run `/clear` before `/build`; do the same before `/test` to keep each step focused. The wrappers recommend the next command.
 
 ## Upstream skills and prerequisites
 
-The CLI has no npm dependencies. It links sparse upstream checkouts instead of copying third-party skill code into astack, so each upstream skill keeps its own setup requirements. Follow upstream instructions for any additional tools, credentials, or browser setup; in particular, gstack's runtime and browser tools require its own installation and setup. `doctor` verifies prerequisites configured for selected sources, but does not verify editor discovery or prerequisites that have no automated probe.
+The CLI has no npm dependencies. It sparse-clones background skill files instead of copying third-party code into astack. Follow upstream setup instructions for additional tools; `doctor` checks configured prerequisites but does not verify editor discovery or prerequisites without an automated probe.
 
 - [garrytan/gstack](https://github.com/garrytan/gstack)
 - [backnotprop/pstack](https://github.com/backnotprop/pstack)
-- [mattpocock/skills](https://github.com/mattpocock/skills)
+- [obra/superpowers](https://github.com/obra/superpowers)
 - [pbakaus/impeccable](https://github.com/pbakaus/impeccable)
 - [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser)
 

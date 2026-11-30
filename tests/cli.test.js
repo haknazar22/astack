@@ -15,31 +15,39 @@ test('registry maps every workflow to registered upstream skills', () => {
   const registry = require('../registry.json');
   const upstreamSkills = new Set(Object.values(registry.sources).flatMap(source => Object.keys(source.skills)));
   assert.deepEqual(Object.keys(registry.commandSkills).sort(), [...wrappers].sort());
+  assert.deepEqual(registry.precedence, ['gstack', 'pstack', 'superpowers', 'impeccable', 'agent-browser']);
+  assert.deepEqual(Object.keys(registry.sources).sort(),
+    ['agent-browser', 'gstack', 'impeccable', 'pstack', 'superpowers']);
   for (const [command, skills] of Object.entries(registry.commandSkills)) {
     assert.ok(Array.isArray(skills), `${command} must map to a skill list`);
     for (const skill of skills) assert.ok(upstreamSkills.has(skill), `${command} references unregistered skill ${skill}`);
   }
 });
 
-test('build and test workflows put pstack first and omit wayfinder from build', () => {
+test('workflows route only the requested background skills', () => {
   const registry = require('../registry.json');
   const root = path.resolve(__dirname, '..');
-  assert.deepEqual(registry.commandSkills.build.slice(0, 2), ['poteto-mode', 'architect']);
-  assert.equal(registry.commandSkills.build.includes('wayfinder'), false);
-  assert.equal(registry.commandSkills.test[0], 'create-verification-skill');
-  assert.ok(registry.commandSkills.test.includes('critique'));
+  assert.deepEqual(registry.commandSkills.start, []);
+  assert.deepEqual(registry.commandSkills.ideation,
+    ['office-hours', 'plan-ceo-review', 'plan-eng-review', 'autoplan']);
+  assert.deepEqual(registry.commandSkills.build,
+    ['poteto-mode', 'architect', 'how', 'blast-radius', 'systematic-debugging', 'impeccable']);
+  assert.deepEqual(registry.commandSkills.test,
+    ['create-verification-skill', 'systematic-debugging', 'benchmark-checklist', 'agent-browser', 'qa', 'critique']);
+  assert.deepEqual(registry.commandSkills.ship, ['unslop', 'careful', 'gstack-ship']);
+  assert.equal(registry.sources.pstack.skills['poteto-mode'][0], 'skills/poteto-mode');
   assert.deepEqual(registry.sources.impeccable.skills.critique,
-    ['.agents/skills/critique', 'skills/critique', 'critique']);
+    ['.agents/skills/impeccable']);
 
   const build = fs.readFileSync(path.join(root, 'skills', 'build', 'SKILL.md'), 'utf8');
   const verification = fs.readFileSync(path.join(root, 'skills', 'test', 'SKILL.md'), 'utf8');
-  assert.match(build, /pstack\/poteto-mode/);
+  assert.match(build, /poteto-mode/);
   assert.doesNotMatch(build, /wayfinder|Receipt/);
-  assert.match(verification, /pstack\/create-verification-skill/);
-  assert.match(verification, /After three post-repro fix attempts, stop and ask/);
+  assert.match(verification, /create-verification-skill/);
+  assert.match(verification, /benchmark-checklist/);
 });
 
-function fixture(t) {
+function fixture(t, sourceRegistry) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'astack-cli-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
@@ -103,9 +111,7 @@ function fixture(t) {
       '-c', 'commit.gpgsign=false', 'commit', '-m', 'fixture']);
     return dir;
   }
-  const first = repository('first', { 'skills/shared': 'first', 'skills/old': 'old' });
-  const second = repository('second', { shared: 'second' });
-  const registry = {
+  const registryTemplate = sourceRegistry || {
     precedence: ['first', 'second'],
     commandSkills: {
       start: [],
@@ -115,10 +121,20 @@ function fixture(t) {
       ship: []
     },
     sources: {
-      first: { repo: first, prerequisites: [], skills: { shared: ['not-here', 'skills/shared'], old: ['skills/old'] } },
-      second: { repo: second, prerequisites: [], skills: { shared: ['shared'] } }
+      first: { repo: '', prerequisites: [], skills: { shared: ['not-here', 'skills/shared'], old: ['skills/old'] } },
+      second: { repo: '', prerequisites: [], skills: { shared: ['shared'] } }
     }
   };
+  const registry = JSON.parse(JSON.stringify(registryTemplate));
+  if (sourceRegistry) {
+    for (const [name, source] of Object.entries(registry.sources)) {
+      const candidates = [...new Set(Object.values(source.skills).flat())];
+      source.repo = repository(name, Object.fromEntries(candidates.map(candidate => [candidate, 'fixture'])));
+    }
+  } else {
+    registry.sources.first.repo = repository('first', { 'skills/shared': 'first', 'skills/old': 'old' });
+    registry.sources.second.repo = repository('second', { shared: 'second' });
+  }
   function saveRegistry() {
     fs.writeFileSync(path.join(pkg, 'registry.json'), JSON.stringify(registry));
   }
@@ -146,8 +162,8 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
     'Upstream updates available (owner/repo). Run: npx github:haknazar22/astack update\n');
   command('update');
   for (const dir of dirs) {
-    assert.equal(fs.readFileSync(path.join(home, dir, 'skills', 'shared', 'SKILL.md'), 'utf8'), 'second');
     assert.equal(fs.readFileSync(path.join(home, dir, 'skills', 'ship', 'SKILL.md'), 'utf8'), 'wrapper ship');
+    assert.deepEqual(fs.readdirSync(path.join(home, dir, 'skills')).sort(), [...wrappers].sort());
   }
   assert.equal((fs.readFileSync(instructions, 'utf8').match(/<!-- BEGIN ASTACK -->/g) || []).length, 1);
   delete registry.sources.first.skills.old;
@@ -155,12 +171,12 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   saveRegistry();
   command('update');
   assert.equal(fs.existsSync(path.join(home, '.agents', 'skills', 'old')), false);
-  const tampered = path.join(home, '.cursor', 'skills', 'shared');
+  const tampered = path.join(home, '.cursor', 'skills', 'build');
   fs.unlinkSync(tampered);
   const failure = command('doctor', 1);
   assert.match(failure.stdout, /\[MISSING\].*Skill link/);
   command('update');
-  const unrelated = path.join(home, '.github', 'skills', 'shared');
+  const unrelated = path.join(home, '.github', 'skills', 'start');
   fs.unlinkSync(unrelated);
   fs.mkdirSync(unrelated);
   fs.writeFileSync(path.join(unrelated, 'keep'), 'keep');
@@ -170,6 +186,19 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   assert.equal(fs.existsSync(path.join(home, '.astack')), false);
   assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false);
   assert.equal(fs.existsSync(path.join(home, '.cursor', 'hooks.json')), false);
+});
+
+test('all registry skill paths resolve while only the five wrappers are linked', t => {
+  const { home, command } = fixture(t, require('../registry.json'));
+  command('init');
+  for (const dir of dirs) {
+    const skills = path.join(home, dir, 'skills');
+    assert.deepEqual(fs.readdirSync(skills).sort(), [...wrappers].sort());
+    for (const wrapper of wrappers) {
+      assert.equal(fs.existsSync(path.join(skills, wrapper, 'SKILL.md')), true);
+    }
+  }
+  command('doctor', 0, {}, ['--links-only']);
 });
 
 test('conflicts, modified checkouts and malformed blocks fail without data loss', t => {
@@ -212,8 +241,7 @@ test('selective init and update persist command selection and only link mapped s
   for (const dir of dirs) {
     const skills = path.join(home, dir, 'skills');
     assert.equal(fs.existsSync(path.join(skills, 'ideation', 'SKILL.md')), true);
-    assert.equal(fs.existsSync(path.join(skills, 'old', 'SKILL.md')), true);
-    for (const name of ['start', 'build', 'test', 'ship', 'shared']) {
+    for (const name of ['start', 'build', 'test', 'ship', 'shared', 'old']) {
       assert.equal(fs.existsSync(path.join(skills, name)), false);
     }
   }
@@ -233,8 +261,8 @@ test('selective init and update persist command selection and only link mapped s
     const skills = path.join(home, dir, 'skills');
     assert.equal(fs.existsSync(path.join(skills, 'ideation')), false);
     assert.equal(fs.existsSync(path.join(skills, 'old')), false);
+    assert.equal(fs.existsSync(path.join(skills, 'shared')), false);
     assert.equal(fs.existsSync(path.join(skills, 'build', 'SKILL.md')), true);
-    assert.equal(fs.existsSync(path.join(skills, 'shared', 'SKILL.md')), true);
   }
   instructions = fs.readFileSync(instructionFile, 'utf8');
   assert.doesNotMatch(instructions, /- ideation command/);
@@ -476,16 +504,17 @@ test('rollback restores the latest tagged or stashed checkpoint and preserves cu
 
 test('global instruction block stays under its word and token budget and docs match wrapper counts', () => {
   const root = path.resolve(__dirname, '..');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'skills')).sort(), [...wrappers].sort());
   const instructions = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   const words = instructions.trim().split(/\s+/).length;
   assert.ok(words <= 130, `global instruction block has ${words} words`);
   assert.ok(Math.round(words * 1.33) <= 180, `global instruction block estimates ${Math.round(words * 1.33)} tokens`);
-  assert.match(instructions, /Only edit task files/);
+  assert.match(instructions, /edit only task files/);
   assert.match(instructions, /astack-checkpoint-/);
   assert.match(instructions, /Never expose secrets\/API keys/);
-  assert.match(instructions, /Never delete tests/);
-  assert.match(instructions, /log every bug fix or user correction as a one-line rule/);
-  assert.doesNotMatch(instructions, /Receipt|revert failed attempt|Change Contract/);
+  assert.match(instructions, /Never delete or weaken tests/);
+  assert.match(instructions, /log each fix or user correction as one line/);
+  assert.match(instructions, /fixed outside a workflow/);
 
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   let total = 0;
@@ -493,6 +522,7 @@ test('global instruction block stays under its word and token budget and docs ma
     const skill = fs.readFileSync(path.join(root, 'skills', wrapper, 'SKILL.md'), 'utf8');
     const count = skill.trim().split(/\s+/).length;
     total += count;
+    assert.ok(count <= 100, `/${wrapper} wrapper has ${count} words`);
     const row = readme.split(/\r?\n/).find(line => line.startsWith(`| \`/${wrapper}\` wrapper |`));
     assert.ok(row, `README has a row for /${wrapper}`);
     const metrics = row.match(/\|\s*(\d+)\s*\|\s*~?(\d+)\s*\|/);

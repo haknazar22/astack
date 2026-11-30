@@ -1,23 +1,14 @@
 {
   "version": "1.0.0",
-  "precedence": ["pocock", "gstack", "pstack", "impeccable", "agent-browser"],
+  "precedence": ["gstack", "pstack", "superpowers", "impeccable", "agent-browser"],
   "commandSkills": {
     "start": [],
-    "ideation": ["office-hours", "autoplan", "plan-design-review", "grill-with-docs", "grill-me"],
-    "build": ["poteto-mode", "architect", "impeccable"],
-    "test": ["create-verification-skill", "agent-browser", "qa", "critique", "benchmark"],
-    "ship": ["careful", "gstack-ship"]
+    "ideation": ["office-hours", "plan-ceo-review", "plan-eng-review", "autoplan"],
+    "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "impeccable"],
+    "test": ["create-verification-skill", "systematic-debugging", "benchmark-checklist", "agent-browser", "qa", "critique"],
+    "ship": ["unslop", "careful", "gstack-ship"]
   },
   "sources": {
-    "pocock": {
-      "repo": "https://github.com/mattpocock/skills.git",
-      "prerequisites": [],
-      "skills": {
-        "grill-me": ["skills/productivity/grill-me", "grill-me", "skills/grill-me"],
-        "grill-with-docs": ["skills/engineering/grill-with-docs", "grill-with-docs", "skills/grill-with-docs"],
-        "wayfinder": ["skills/engineering/wayfinder", "wayfinder", "skills/wayfinder"]
-      }
-    },
     "gstack": {
       "repo": "https://github.com/garrytan/gstack.git",
       "prerequisites": [
@@ -64,9 +55,9 @@
       ],
       "skills": {
         "office-hours": ["office-hours"],
+        "plan-ceo-review": ["plan-ceo-review"],
+        "plan-eng-review": ["plan-eng-review"],
         "autoplan": ["autoplan"],
-        "plan-design-review": ["plan-design-review"],
-        "benchmark": ["benchmark"],
         "qa": ["qa"],
         "careful": ["careful"],
         "gstack-ship": ["ship", "gstack-ship"]
@@ -78,7 +69,18 @@
       "skills": {
         "poteto-mode": ["skills/poteto-mode"],
         "architect": ["skills/architect"],
-        "create-verification-skill": ["skills/create-verification-skill"]
+        "how": ["skills/how"],
+        "blast-radius": ["skills/blast-radius"],
+        "create-verification-skill": ["skills/create-verification-skill"],
+        "benchmark-checklist": ["skills/benchmark-checklist"],
+        "unslop": ["skills/unslop"]
+      }
+    },
+    "superpowers": {
+      "repo": "https://github.com/obra/superpowers.git",
+      "prerequisites": [],
+      "skills": {
+        "systematic-debugging": ["skills/systematic-debugging"]
       }
     },
     "impeccable": {
@@ -86,7 +88,7 @@
       "prerequisites": [],
       "skills": {
         "impeccable": [".agents/skills/impeccable"],
-        "critique": [".agents/skills/critique", "skills/critique", "critique"]
+        "critique": [".agents/skills/impeccable"]
       }
     },
     "agent-browser": {

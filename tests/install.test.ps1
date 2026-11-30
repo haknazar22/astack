@@ -37,10 +37,10 @@ function global:git {
     $Name = Split-Path $Target -Leaf
     $Paths = switch ($Name) {
       "repo" { @("skills\start","skills\ideation","skills\build","skills\test","skills\ship") }
-      "gstack" { @("office-hours","autoplan","plan-design-review","benchmark","qa","careful","gstack-ship") }
-      "pstack" { @("skills\poteto-mode","skills\architect","skills\deslop","skills\create-verification-skill") }
-      "pocock" { @("grill-me","grill-with-docs","wayfinder") }
-      "impeccable" { @("frontend-design","polish","critique") }
+      "gstack" { @("office-hours","plan-ceo-review","plan-eng-review","autoplan","qa","careful","ship","gstack-ship") }
+      "pstack" { @("skills\poteto-mode","skills\architect","skills\how","skills\blast-radius","skills\create-verification-skill","skills\benchmark-checklist","skills\unslop") }
+      "superpowers" { @("skills\systematic-debugging") }
+      "impeccable" { @(".agents\skills\impeccable",".agents\skills\critique","skills\critique","critique") }
       "agent-browser" { @("skills\agent-browser") }
     }
     foreach ($Path in $Paths) {
@@ -113,7 +113,7 @@ try {
 Assert (-not ($global:GitCalls | Where-Object { $_ -contains $global:DirtyPath -and ($_ -contains "reset" -or $_ -contains "sparse-checkout") })) "Dirty upstream repository was modified."
 Write-Output "Git failure, unrelated directory and dirty repository: passed"
 
-$Unowned = "$HOME\.github\skills\qa"
+$Unowned = "$HOME\.github\skills\build"
 [System.IO.Directory]::Delete($Unowned)
 New-Item -ItemType Directory -Path $Unowned | Out-Null
 Set-Content -LiteralPath "$Unowned\keep.txt" -Value "keep"

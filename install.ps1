@@ -7,7 +7,9 @@ $AgentSkills = "$HOME\.agents\skills"
 $VsCodeInst = "$HOME\.github\copilot-instructions.md"
 $CodexAgents = "$HOME\.codex\AGENTS.md"
 $Repo = "https://github.com/haknazar22/astack.git"
-$AllSkills = @("start","ideation","build","test","ship","office-hours","autoplan","plan-design-review","benchmark","qa","careful","poteto-mode","architect","deslop","create-verification-skill","grill-me","grill-with-docs","wayfinder","frontend-design","polish","critique","agent-browser")
+$WorkflowSkills = @("start","ideation","build","test","ship")
+$LegacySkills = @("office-hours","autoplan","plan-ceo-review","plan-eng-review","plan-design-review","benchmark","benchmark-checklist","qa","careful","gstack-ship","poteto-mode","architect","how","blast-radius","deslop","unslop","create-verification-skill","systematic-debugging","grill-me","grill-with-docs","wayfinder","frontend-design","polish","critique","agent-browser")
+$AllSkills = @($WorkflowSkills + $LegacySkills | Select-Object -Unique)
 
 function Invoke-Git {
   & git @args
@@ -73,11 +75,17 @@ function Sync-Sparse($Name, $Url, [string[]]$Paths) {
 }
 
 Write-Host "Pulling selected upstream skills (gstack prioritized)..."
-Sync-Sparse "gstack" "https://github.com/garrytan/gstack.git" @("/office-hours","/autoplan","/plan-design-review","/benchmark","/qa","/careful","/ship","/gstack-ship")
-Sync-Sparse "pstack" "https://github.com/backnotprop/pstack.git" @("/skills/poteto-mode","/skills/architect","/skills/deslop","/skills/create-verification-skill")
-Sync-Sparse "pocock" "https://github.com/mattpocock/skills.git" @("/grill-me","/grill-with-docs","/wayfinder","/skills/grill-me","/skills/grill-with-docs","/skills/wayfinder")
-Sync-Sparse "impeccable" "https://github.com/pbakaus/impeccable.git" @("/skills/frontend-design","/skills/polish","/skills/critique","/frontend-design","/polish","/critique")
+Sync-Sparse "gstack" "https://github.com/garrytan/gstack.git" @("/office-hours","/plan-ceo-review","/plan-eng-review","/autoplan","/qa","/careful","/ship","/gstack-ship")
+Sync-Sparse "pstack" "https://github.com/backnotprop/pstack.git" @("/skills/poteto-mode","/skills/architect","/skills/how","/skills/blast-radius","/skills/create-verification-skill","/skills/benchmark-checklist","/skills/unslop")
+Sync-Sparse "superpowers" "https://github.com/obra/superpowers.git" @("/skills/systematic-debugging")
+Sync-Sparse "impeccable" "https://github.com/pbakaus/impeccable.git" @("/.agents/skills/impeccable")
 Sync-Sparse "agent-browser" "https://github.com/vercel-labs/agent-browser.git" @("/skills/agent-browser","/agent-browser")
+
+foreach ($s in $LegacySkills) {
+  foreach ($dir in @($VsCodeSkills, $AgentSkills)) {
+    Remove-AstackLink (Join-Path $dir $s) -SkipUnowned
+  }
+}
 
 function Link-Skill($Src, $Name) {
   if (Test-Path -LiteralPath $Src) {
@@ -89,13 +97,7 @@ function Link-Skill($Src, $Name) {
   }
 }
 
-foreach ($s in @("grill-me","grill-with-docs","wayfinder")) { Link-Skill "$HomeDir\src\pocock\$s" $s; Link-Skill "$HomeDir\src\pocock\skills\$s" $s }
-foreach ($s in @("office-hours","autoplan","plan-design-review","benchmark","qa","careful","ship")) { Link-Skill "$HomeDir\src\gstack\$s" $s }
-if (-not (Test-Path "$VsCodeSkills\ship")) { Link-Skill "$HomeDir\src\gstack\gstack-ship" "ship" }
-foreach ($s in @("poteto-mode","architect","deslop","create-verification-skill")) { Link-Skill "$HomeDir\src\pstack\skills\$s" $s }
-foreach ($s in @("frontend-design","polish","critique")) { Link-Skill "$HomeDir\src\impeccable\$s" $s; Link-Skill "$HomeDir\src\impeccable\skills\$s" $s }
-Link-Skill "$HomeDir\src\agent-browser\agent-browser" "agent-browser"; Link-Skill "$HomeDir\src\agent-browser\skills\agent-browser" "agent-browser"
-Get-ChildItem "$HomeDir\repo\skills" -Directory | ForEach-Object { Link-Skill $_.FullName $_.Name }
+foreach ($s in $WorkflowSkills) { Link-Skill "$HomeDir\repo\skills\$s" $s }
 
 $Block = [System.IO.File]::ReadAllText("$HomeDir\repo\AGENTS.md").Trim()
 foreach ($f in @($VsCodeInst, $CodexAgents)) {
@@ -113,7 +115,7 @@ foreach ($f in @($VsCodeInst, $CodexAgents)) {
 
 Write-Host "Doctor check:"
 $Missing = @()
-foreach ($req in $AllSkills) {
+foreach ($req in $WorkflowSkills) {
   if (Test-Path "$VsCodeSkills\$req\SKILL.md") {
     Write-Host "  OK $req"
   } else {
