@@ -1,9 +1,9 @@
 {
   "version": "1.0.0",
-  "precedence": ["gstack", "pstack", "superpowers", "impeccable", "agent-browser"],
+  "precedence": ["gstack", "pocock", "pstack", "superpowers", "impeccable", "agent-browser"],
   "commandSkills": {
     "start": [],
-    "ideation": ["office-hours", "plan-ceo-review", "plan-eng-review", "autoplan"],
+    "ideation": ["office-hours", "plan-ceo-review", "plan-eng-review", "autoplan", "grill-me"],
     "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "impeccable"],
     "test": ["create-verification-skill", "systematic-debugging", "benchmark-checklist", "agent-browser", "qa", "critique"],
     "ship": ["unslop", "careful", "gstack-ship"]
@@ -61,6 +61,13 @@
         "qa": ["qa"],
         "careful": ["careful"],
         "gstack-ship": ["ship", "gstack-ship"]
+      }
+    },
+    "pocock": {
+      "repo": "https://github.com/mattpocock/skills.git",
+      "prerequisites": [],
+      "skills": {
+        "grill-me": ["skills/productivity/grill-me"]
       }
     },
     "pstack": {

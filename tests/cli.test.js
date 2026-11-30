@@ -15,9 +15,9 @@ test('registry maps every workflow to registered upstream skills', () => {
   const registry = require('../registry.json');
   const upstreamSkills = new Set(Object.values(registry.sources).flatMap(source => Object.keys(source.skills)));
   assert.deepEqual(Object.keys(registry.commandSkills).sort(), [...wrappers].sort());
-  assert.deepEqual(registry.precedence, ['gstack', 'pstack', 'superpowers', 'impeccable', 'agent-browser']);
+  assert.deepEqual(registry.precedence, ['gstack', 'pocock', 'pstack', 'superpowers', 'impeccable', 'agent-browser']);
   assert.deepEqual(Object.keys(registry.sources).sort(),
-    ['agent-browser', 'gstack', 'impeccable', 'pstack', 'superpowers']);
+    ['agent-browser', 'gstack', 'impeccable', 'pocock', 'pstack', 'superpowers']);
   for (const [command, skills] of Object.entries(registry.commandSkills)) {
     assert.ok(Array.isArray(skills), `${command} must map to a skill list`);
     for (const skill of skills) assert.ok(upstreamSkills.has(skill), `${command} references unregistered skill ${skill}`);
@@ -29,13 +29,14 @@ test('workflows route only the requested background skills', () => {
   const root = path.resolve(__dirname, '..');
   assert.deepEqual(registry.commandSkills.start, []);
   assert.deepEqual(registry.commandSkills.ideation,
-    ['office-hours', 'plan-ceo-review', 'plan-eng-review', 'autoplan']);
+    ['office-hours', 'plan-ceo-review', 'plan-eng-review', 'autoplan', 'grill-me']);
   assert.deepEqual(registry.commandSkills.build,
     ['poteto-mode', 'architect', 'how', 'blast-radius', 'systematic-debugging', 'impeccable']);
   assert.deepEqual(registry.commandSkills.test,
     ['create-verification-skill', 'systematic-debugging', 'benchmark-checklist', 'agent-browser', 'qa', 'critique']);
   assert.deepEqual(registry.commandSkills.ship, ['unslop', 'careful', 'gstack-ship']);
   assert.equal(registry.sources.pstack.skills['poteto-mode'][0], 'skills/poteto-mode');
+  assert.deepEqual(registry.sources.pocock.skills['grill-me'], ['skills/productivity/grill-me']);
   assert.deepEqual(registry.sources.impeccable.skills.critique,
     ['.agents/skills/impeccable']);
 

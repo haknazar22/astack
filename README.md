@@ -105,23 +105,23 @@ Measured word counts include wrapper frontmatter and Markdown. Token counts are 
 | astack prompt | Words | Estimated tokens |
 | :--- | ---: | ---: |
 | `/start` wrapper | 73 | ~97 |
-| `/ideation` wrapper | 67 | ~89 |
+| `/ideation` wrapper | 77 | ~102 |
 | `/build` wrapper | 76 | ~101 |
 | `/test` wrapper | 68 | ~90 |
 | `/ship` wrapper | 60 | ~80 |
 | Default global instruction block | 117 | ~156 |
 
-The wrappers total 344 words; the global block is 117 words. Each wrapper is at most 100 words, and the global block is at most 130 words. The global block is shared by `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md`.
+The wrappers total 354 words; the global block is 117 words. Each wrapper is at most 100 words, and the global block is at most 130 words. The global block is shared by `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md`.
 
 ## Workflow lifecycle
 
 ```mermaid
 flowchart LR
-    start["/start<br/>Detect context + route"]
-    ideation["/ideation<br/>Plan product or fix"]
-    build["/build<br/>Implement change"]
-    test["/test<br/>Verify change"]
-    ship["/ship<br/>Prepare release"]
+    start["/start<br/>astack wrapper<br/>State detection and routing"]
+    ideation["/ideation<br/>Research + blueprint<br/>Optional: office-hours / autoplan / grill-me<br/>gstack: plan-ceo-review + plan-eng-review"]
+    build["/build<br/>pstack: poteto-mode primary<br/>architect: multi-file<br/>impeccable: UI only"]
+    test["/test<br/>pstack: create-verification-skill primary<br/>agent-browser + gstack: qa<br/>impeccable: critique; benchmark conditional"]
+    ship["/ship<br/>gstack: careful, gstack-ship<br/>Learned project rules"]
     start --> ideation --> build --> test --> ship
 ```
 
@@ -132,6 +132,7 @@ After `/ideation`, run `/clear` before `/build`; do the same before `/test` to k
 The CLI has no npm dependencies. It sparse-clones background skill files instead of copying third-party code into astack. Follow upstream setup instructions for additional tools; `doctor` checks configured prerequisites but does not verify editor discovery or prerequisites without an automated probe.
 
 - [garrytan/gstack](https://github.com/garrytan/gstack)
+- [mattpocock/skills](https://github.com/mattpocock/skills)
 - [backnotprop/pstack](https://github.com/backnotprop/pstack)
 - [obra/superpowers](https://github.com/obra/superpowers)
 - [pbakaus/impeccable](https://github.com/pbakaus/impeccable)

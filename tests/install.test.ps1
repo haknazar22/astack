@@ -38,6 +38,7 @@ function global:git {
     $Paths = switch ($Name) {
       "repo" { @("skills\start","skills\ideation","skills\build","skills\test","skills\ship") }
       "gstack" { @("office-hours","plan-ceo-review","plan-eng-review","autoplan","qa","careful","ship","gstack-ship") }
+      "pocock" { @("skills\productivity\grill-me") }
       "pstack" { @("skills\poteto-mode","skills\architect","skills\how","skills\blast-radius","skills\create-verification-skill","skills\benchmark-checklist","skills\unslop") }
       "superpowers" { @("skills\systematic-debugging") }
       "impeccable" { @(".agents\skills\impeccable",".agents\skills\critique","skills\critique","critique") }

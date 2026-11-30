@@ -76,6 +76,7 @@ function Sync-Sparse($Name, $Url, [string[]]$Paths) {
 
 Write-Host "Pulling selected upstream skills (gstack prioritized)..."
 Sync-Sparse "gstack" "https://github.com/garrytan/gstack.git" @("/office-hours","/plan-ceo-review","/plan-eng-review","/autoplan","/qa","/careful","/ship","/gstack-ship")
+Sync-Sparse "pocock" "https://github.com/mattpocock/skills.git" @("/skills/productivity/grill-me")
 Sync-Sparse "pstack" "https://github.com/backnotprop/pstack.git" @("/skills/poteto-mode","/skills/architect","/skills/how","/skills/blast-radius","/skills/create-verification-skill","/skills/benchmark-checklist","/skills/unslop")
 Sync-Sparse "superpowers" "https://github.com/obra/superpowers.git" @("/skills/systematic-debugging")
 Sync-Sparse "impeccable" "https://github.com/pbakaus/impeccable.git" @("/.agents/skills/impeccable")
