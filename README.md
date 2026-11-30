@@ -1,6 +1,6 @@
 # astack
 
-astack wires scattered community agent skills into five unified workflows across editors, without vendoring their code. It gives developers a consistent path from a blank repository to a shipped change while upstream authors keep ownership.
+astack provides five skills across supported editors: `/start` detects project context and routes work, `/ideation` researches ideas and creates a blueprint, `/build` implements planned changes, `/test` verifies them, and `/ship` prepares delivery. The skills connect community agent guidance into one workflow without vendoring upstream code, so upstream authors keep ownership.
 
 [![CI: Doctor](https://github.com/haknazar22/astack/actions/workflows/doctor.yml/badge.svg)](https://github.com/haknazar22/astack/actions/workflows/doctor.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -96,7 +96,15 @@ The CLI also links `~/.github/skills` for compatibility. It writes marked instru
 
 ## Five workflows, automatic routing
 
-The only user-facing astack skills are `/start`, `/ideation`, `/build`, `/test`, and `/ship`. The installer links these five wrappers and keeps upstream skills under `~/.astack/src/`, not in the editor's skill list. Each wrapper checks task context and reads only matching upstream instructions. `gstack` leads idea and architecture work; `pstack` leads coding, verification, and cleanup. UI and browser guidance loads only when relevant.
+The only user-facing astack skills are `/start`, `/ideation`, `/build`, `/test`, and `/ship`. The installer links these five wrappers and keeps upstream skills under `~/.astack/src/`, not in the editor's skill list. Each wrapper checks task context and reads only matching upstream instructions:
+
+- `/start` detects project state and routes to `/ideation` or `/build`.
+- `/ideation` uses gstack `office-hours`, `plan-ceo-review`, and `plan-eng-review`; it can use `autoplan` instead of the two reviews, and `grill-me` when requested or needed to resolve critical ambiguity.
+- `/build` always uses pstack `poteto-mode`; it adds `how` for unfamiliar code, `architect` for multi-file changes, and `blast-radius` before shared-helper edits. UI work adds Impeccable, and repeated failed fixes trigger Superpowers `systematic-debugging`.
+- `/test` always uses pstack `create-verification-skill`; UI changes add `agent-browser`, gstack `qa`, and Impeccable `critique`. Performance checks use pstack `benchmark-checklist`; repeated test-fix failures trigger Superpowers `systematic-debugging`.
+- `/ship` uses pstack `unslop` for docs and PR text, then gstack `careful` and `ship` for staged-file checks and final delivery.
+
+`gstack` leads idea and architecture work; `pstack` leads coding, verification, and cleanup. UI and browser guidance loads only when relevant.
 
 ### astack-owned prompt size
 
