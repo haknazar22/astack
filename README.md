@@ -64,23 +64,20 @@ Example: a new, empty Git repository called `inventory-api`.
 1. Run `npx astack init` once, then open the repository in a supported editor with Agent Skills enabled.
 2. In a new chat, run `/start` (or `$start` in Codex).
 3. `/start` detects the stack, creates missing `.astack/STATE.md` and `.astack/mistakes.md`, and excludes `.astack/` through `.git/info/exclude` (without changing `.gitignore`). The equivalent `npx astack state` command performs that initialization deterministically.
-4. With no saved state or docs to guide it, `/start` prints a three-line State / Last Step / Next Command summary and asks one question rather than guessing what to build.
-5. Answer with the goal, for example: “A small inventory API; start with creating and listing items.” If `/start` routes to `/ideation`, run `/clear` or open a fresh chat before invoking it. After ideation, start fresh before `/build`, and again before `/test`; continue to `/ship` as the work progresses.
+4. `/start` records the app idea in `.astack/STATE.md`, prints State / Last Step / Next Command, and routes the idea to `/ideation` (asking one focused question only if needed).
+5. Run `/clear` or open a fresh chat before `/ideation`, then again before `/build` and `/test`; continue to `/ship` as work progresses.
 
 `/start` routes based on the repository's state; it does not scaffold application code by itself.
 
-## Vibe-coding guardrails
+## Vibe-coding safety rules
 
-The global instruction block stays compact while enforcing six non-negotiable laws:
+1. **Surgical scope:** Edit only task files. Ask before unrelated refactors or package installs.
+2. **Git checkpoint:** Before `/build`, inspect Git and checkpoint with a lightweight `astack-checkpoint-<timestamp>` tag, or a WIP stash for uncommitted work.
+3. **Never fake a pass:** Never delete tests, weaken assertions, or disable linters/type checks to pass.
+4. **Vibe-security:** Never expose secrets/API keys or run destructive commands without confirmation. Check staged changes for `.env*` files and secrets before shipping.
+5. **Mistake memory:** Read `.astack/mistakes.md` before `/build` and `/ship`; log each bug fix or user correction as a one-line rule.
 
-1. **Change contract:** Before editing more than two files or touching auth, DB, or config, print a four-line contract (`Files allowed`, `Protected files`, `Data/API impact`, `Rollback point`) and wait for confirmation. No unrelated refactors or package installs without asking.
-2. **Git checkpoint:** Before `/build`, inspect Git status; checkpoint uncommitted or multi-file work with an `astack-checkpoint-<timestamp>` tag or WIP stash.
-3. **Three-strike circuit breaker:** `/test` gets at most three fix-and-verify attempts. If still failing, stop, revert the failed attempt, explain the root cause plainly, and ask before trying a fresh approach.
-4. **Never fake a pass:** Never delete or weaken tests, disable linters, or bypass type checks.
-5. **Vibe-security and DB safety:** Never commit `.env` or expose server secrets to client bundles. New API routes require auth and input validation; DB tables require RLS. Generate migrations, never destructive DB commands.
-6. **Mistake log and receipt:** `/build` and `/ship` read `.astack/mistakes.md`; append a one-line rule for each bug fix or user correction. `/build` ends with a three-line `Changed / Verified / Next` receipt.
-
-`/start` initializes stack-specific starter rules in `.astack/mistakes.md`, alongside `.astack/STATE.md`. Both files remain local through `.git/info/exclude`. `npx astack rollback` (or `npx astack undo`) restores the latest astack checkpoint, safely stashes current work, and asks you to record a one-line lesson in the mistake log.
+`/start` initializes `.astack/STATE.md` and `.astack/mistakes.md`; `/ideation` writes `.astack/blueprint.md`. These project notes stay local through `.git/info/exclude`. `npx astack rollback` (or `npx astack undo`) restores the newest checkpoint, preserving current work in a backup stash when needed, and prompts you to record a one-line rule in `.astack/mistakes.md`.
 
 ### Optional guard hooks
 
@@ -103,26 +100,27 @@ astack uses progressive disclosure: its global instruction block stays small, th
 
 ### astack-owned prompt size
 
-Measured word counts include wrapper frontmatter and Markdown. Token counts are rough estimates at about 1.33 tokens per word, not tokenizer output. Counts use whitespace-separated words including wrapper frontmatter and Markdown. The five wrappers total 439 words; the global block is 218 words.
+Measured word counts include wrapper frontmatter and Markdown. Token counts are rough estimates rounded from `words × 1.33`, not tokenizer output. Counts use whitespace-separated words. The five wrappers total 324 words; the global block is 93 words.
 
 | astack prompt | Words | Estimated tokens |
 | :--- | ---: | ---: |
-| `/start` wrapper | 135 | ~180 |
-| `/ideation` wrapper | 57 | ~76 |
-| `/build` wrapper | 113 | ~150 |
-| `/test` wrapper | 85 | ~113 |
-| `/ship` wrapper | 49 | ~65 |
-| Default global instruction block | 218 | ~290 |
+| `/start` wrapper | 70 | ~93 |
+| `/ideation` wrapper | 90 | ~120 |
+| `/build` wrapper | 63 | ~84 |
+| `/test` wrapper | 61 | ~81 |
+| `/ship` wrapper | 40 | ~53 |
+| Default global instruction block | 93 | ~124 |
 
-The global block stays under ~220 words / ~300 estimated tokens. It is the same size in `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md` when all workflows are selected. Selecting fewer workflows reduces it further.
+The global block is under ~130 words / ~180 estimated tokens. It is the same size in `~/.github/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/astack.mdc`, and `~/.claude/CLAUDE.md` when all workflows are selected. Selecting fewer workflows does not change it.
 
 ### Heaviest workflows
 
 These are rough upstream instruction sizes, not a prediction of total conversation usage. Outputs, tool results, browser snapshots, and sub-agents add more.
 
-- **`/ideation` — highest token burn.** `gstack/office-hours` alone is about 4,200+ words / 5,500+ tokens, followed by `autoplan`. Pocock's `grill-with-docs` or `grill-me` is only for unresolved edge cases; `plan-design-review` is only for UI work.
-- **`/test` — high token burn.** Browser work can combine `vercel-labs/agent-browser`, `gstack/qa`, and `impeccable/critique`; `benchmark` is only for performance checks. Repeated browser snapshots or sub-agent/fix-and-verify loops can multiply usage.
-- **`/build` and `/ship` — moderate token burn.** `pstack/architect` is only needed for multi-file or architectural decisions. `gstack/careful` and `gstack-ship` still add substantial instructions during release checks.
+- **`/ideation` — research and blueprint first.** Load `office-hours`, `autoplan`, or `grill-me` only when requested or critical logic is ambiguous.
+- **`/build` — pstack leads implementation.** Use `pstack/architect` for multi-file structure and `impeccable` only for UI work.
+- **`/test` — pstack leads verification.** `create-verification-skill` starts with reproduction; browser checks may add agent-browser, gstack/qa, and impeccable/critique. `benchmark` is performance-only.
+- **`/ship` — release checks.** Use `gstack/careful`, `gstack-ship`, and `.astack/mistakes.md`.
 
 ### Reset context between phases
 
@@ -145,14 +143,14 @@ Use the closest available model in your editor; model names and availability can
 ```mermaid
 flowchart LR
     start["/start<br/>astack wrapper<br/>State detection and routing"]
-    ideation["/ideation<br/>gstack: office-hours, autoplan<br/>Conditional: plan-design-review<br/>Pocock: grill-with-docs / grill-me"]
-    build["/build<br/>Pocock: wayfinder<br/>impeccable<br/>pstack: poteto-mode, architect"]
-    test["/test<br/>Vercel: agent-browser<br/>gstack: qa, conditional benchmark<br/>impeccable: critique<br/>API/CLI: pstack create-verification-skill"]
+    ideation["/ideation<br/>Research + blueprint<br/>Optional: office-hours / autoplan / grill-me"]
+    build["/build<br/>pstack: poteto-mode primary<br/>architect: multi-file<br/>impeccable: UI only"]
+    test["/test<br/>pstack: create-verification-skill primary<br/>agent-browser + gstack: qa<br/>impeccable: critique; benchmark conditional"]
     ship["/ship<br/>gstack: careful, gstack-ship<br/>Learned project rules"]
     start --> ideation --> build --> test --> ship
 ```
 
-`gstack` takes precedence over `mattpocock/skills` when their skills overlap. The astack wrapper is named `ship`; the upstream gstack skill is linked as `gstack-ship`.
+**Conflict precedence:** In `/build` and `/test`, `pstack` has primary authority for implementation and verification; conditional specialists supplement rather than replace its native loops. The registry's source order resolves duplicate skill names elsewhere. The astack wrapper is named `ship`; the upstream gstack skill is linked as `gstack-ship`.
 
 ## Upstream skills and prerequisites
 

@@ -21,6 +21,24 @@ test('registry maps every workflow to registered upstream skills', () => {
   }
 });
 
+test('build and test workflows put pstack first and omit wayfinder from build', () => {
+  const registry = require('../registry.json');
+  const root = path.resolve(__dirname, '..');
+  assert.deepEqual(registry.commandSkills.build.slice(0, 2), ['poteto-mode', 'architect']);
+  assert.equal(registry.commandSkills.build.includes('wayfinder'), false);
+  assert.equal(registry.commandSkills.test[0], 'create-verification-skill');
+  assert.ok(registry.commandSkills.test.includes('critique'));
+  assert.deepEqual(registry.sources.impeccable.skills.critique,
+    ['.agents/skills/critique', 'skills/critique', 'critique']);
+
+  const build = fs.readFileSync(path.join(root, 'skills', 'build', 'SKILL.md'), 'utf8');
+  const verification = fs.readFileSync(path.join(root, 'skills', 'test', 'SKILL.md'), 'utf8');
+  assert.match(build, /pstack\/poteto-mode/);
+  assert.doesNotMatch(build, /wayfinder|Receipt/);
+  assert.match(verification, /pstack\/create-verification-skill/);
+  assert.match(verification, /After three post-repro fix attempts, stop and ask/);
+});
+
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'astack-cli-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -460,9 +478,14 @@ test('global instruction block stays under its word and token budget and docs ma
   const root = path.resolve(__dirname, '..');
   const instructions = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
   const words = instructions.trim().split(/\s+/).length;
-  assert.ok(words < 220, `global instruction block has ${words} words`);
-  assert.ok(words * 1.33 < 300, `global instruction block estimates ${Math.ceil(words * 1.33)} tokens`);
-  for (let law = 1; law <= 6; law += 1) assert.match(instructions, new RegExp(`LAW ${law}:`));
+  assert.ok(words <= 130, `global instruction block has ${words} words`);
+  assert.ok(Math.round(words * 1.33) <= 180, `global instruction block estimates ${Math.round(words * 1.33)} tokens`);
+  assert.match(instructions, /Only edit task files/);
+  assert.match(instructions, /astack-checkpoint-/);
+  assert.match(instructions, /Never expose secrets\/API keys/);
+  assert.match(instructions, /Never delete tests/);
+  assert.match(instructions, /log every bug fix or user correction as a one-line rule/);
+  assert.doesNotMatch(instructions, /Receipt|revert failed attempt|Change Contract/);
 
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   let total = 0;

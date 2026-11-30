@@ -1,9 +1,9 @@
 ---
 name: ideation
-description: Routes product framing and planning to gstack, using Pocock only for unresolved edge cases.
+description: Researches an app idea and writes an implementation blueprint.
 ---
-No app code. `gstack` overrides `mattpocock/skills`.
-1. Use `office-hours`, then `autoplan`.
-2. Unresolved edge cases only: `grill-with-docs` if docs exist, otherwise `grill-me`.
-3. UI only: load `plan-design-review`.
-4. Update `.astack/STATE.md`; recommend `/clear` or a fresh chat before `/build`.
+`pstack` has no planning layer; `/ideation` owns research and blueprint.
+1. Before technical questions, live-search official docs when available for current SDK versions, official quickstarts, security and rate-limit pitfalls. Flag unknowns.
+2. Write `.astack/blueprint.md`: `Recommended Stack & Versions`, `Folder Map`, `Security/Data Rules`, and 3–5 build milestones with executable done-checks for pstack.
+3. Settle minor choices. Ask one blueprint-approval question, then `/clear` → `/build`.
+Use `office-hours`, `autoplan`, or `grill-me` only if requested or critical logic is ambiguous.

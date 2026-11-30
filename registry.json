@@ -4,8 +4,8 @@
   "commandSkills": {
     "start": [],
     "ideation": ["office-hours", "autoplan", "plan-design-review", "grill-with-docs", "grill-me"],
-    "build": ["wayfinder", "impeccable", "poteto-mode", "architect"],
-    "test": ["agent-browser", "qa", "benchmark", "impeccable", "create-verification-skill"],
+    "build": ["poteto-mode", "architect", "impeccable"],
+    "test": ["create-verification-skill", "agent-browser", "qa", "critique", "benchmark"],
     "ship": ["careful", "gstack-ship"]
   },
   "sources": {
@@ -85,7 +85,8 @@
       "repo": "https://github.com/pbakaus/impeccable.git",
       "prerequisites": [],
       "skills": {
-        "impeccable": [".agents/skills/impeccable"]
+        "impeccable": [".agents/skills/impeccable"],
+        "critique": [".agents/skills/critique", "skills/critique", "critique"]
       }
     },
     "agent-browser": {
