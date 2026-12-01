@@ -1,82 +1,72 @@
 ---
 name: ideation
-description: Researches requirements, checks live docs, and writes a YAGNI implementation blueprint to .astack/blueprint.md.
+description: Use when the user wants a new app or feature, the scope is unclear, or .astack/blueprint.md is missing. Cuts scope and writes a task plan to .astack/blueprint.md. Writes no application code.
 ---
 
-# Ideation Workflow
+# /ideation
 
-Follow steps 1 to 6 in exact order. Do NOT write application code. Do NOT skip steps.
+Goal: turn the request into `.astack/blueprint.md`. Do not write application code. `gstack` decides scope, trade-offs, and architecture. Other skills only help.
 
-## Precedence Rule
+**Upstream files:** read one at a time. If a file has a section index, read only the sections that apply. Skip telemetry, update checks, and plan-mode steps. Where it says `AskUserQuestion`, ask in plain chat. If it conflicts with this file, this file wins. If a file is missing, stop and tell the user to run `npx github:haknazar22/astack update`.
 
-- `gstack` is the boss of scope, trade-offs, and architecture.
-- External skills (`context7`, `superpowers`) are helpers only. Never let them change scope or overwrite `.astack/` file paths.
+## Steps
 
----
-## Step 1: Read State & Scan Repo (Mandatory)
+1. Read `.astack/STATE.md` and `.astack/mistakes.md`. If STATE.md is missing, stop and reply `//Next: /start`. Scan the repo: list the top folders, read the config files, and open 2 or 3 source files. An empty repo is greenfield.
+2. Read `~/.astack/src/gstack/office-hours/SKILL.md`. Write down the goal, constraints, and non-goals. Push back on needless complexity.
+3. Read every file in **Extra files** whose condition matches.
+4. List 2 or 3 options with one-line trade-offs. Pick the smallest slice that works (YAGNI).
+5. Review the plan with the first row of **Review** that matches. Unless you used `autoplan`, ask the user to confirm big scope cuts before step 6.
+6. Read `~/.astack/src/superpowers/skills/writing-plans/SKILL.md`. Split the slice into tasks of 2 to 5 minutes. Each task names exact files and one `Verify:` command from the project's own scripts that exits `0` when the task is done. Obey these overrides: do not write to `docs/superpowers/plans/`, do not mention `subagent-driven-development`, and do not add or change anything decided in step 5.
+7. Write `.astack/blueprint.md` with the template below.
+8. Edit `.astack/STATE.md`: `Test Status: PENDING`, `Last Step: ideation complete`, `Next Command: /build`. Update `Goal`, `Decisions`, and `Open Blockers`.
 
-1. Read `.astack/STATE.md` and `.astack/mistakes.md` if they exist.
-2. Check if code files already exist in the workspace:
-   - **IF existing repo:** Do a quick read-only scan of folder structure, config files, and coding patterns first. Never propose patterns that clash with existing code.
-   - **IF empty repo:** Note that this is a greenfield project.
+**Extra files** (read every row that matches)
 
-## Step 2: Frame Problem & Challenge Assumptions (`gstack` + `grill-me`)
+| When | Read |
+| :--- | :--- |
+| STATE `Open Blockers` is not `None`, the risk is high, or the user asks to be challenged | `~/.astack/src/pocock/skills/productivity/grill-me/SKILL.md` |
+| the plan uses a third-party library, SDK, or API | `~/.astack/src/context7/skills/find-docs/SKILL.md` (get current signatures, never guess) |
 
-1. Read and follow `~/.astack/src/gstack/office-hours/SKILL.md` to define the goal, constraints, and non-goals. Push back if the user's idea adds unnecessary complexity.
-2. Check if Pocock `grill-me` is needed:
-   - **IF** `.astack/STATE.md` marks unresolved ambiguity, OR the change has high risk, OR the user asks to be challenged -> Read and follow `~/.astack/src/skills/grill-me/SKILL.md` (or the mapped `grill-me` path in `~/.astack/src/`).
-   - **ELSE** -> Skip `grill-me`.
+**Review** (read the first row that matches)
 
-## Step 3: Check Live Library Docs (`context7` — Conditional)
+| When | Read |
+| :--- | :--- |
+| the user wants a fast or automatic plan | `~/.astack/src/gstack/autoplan/SKILL.md` |
+| new product, or a feature that spans several files | `~/.astack/src/gstack/plan-ceo-review/SKILL.md`, then `~/.astack/src/gstack/plan-eng-review/SKILL.md` |
+| small change in one module | `~/.astack/src/gstack/plan-eng-review/SKILL.md` |
 
-1. Inspect `.astack/STATE.md`, `package.json`, `requirements.txt`, `Cargo.toml`, or `go.mod`.
-2. **IF** the planned feature uses third-party libraries, SDKs, or external APIs:
-   - Read and follow `~/.astack/src/context7/skills/context7-cli/SKILL.md` (run `npx ctx7@latest` to fetch current docs/signatures so you do not guess outdated APIs).
-3. **ELSE** (pure standard library or local logic):
-   - Skip Context7.
-
-## Step 4: Options, YAGNI Cut & Architecture Review (`gstack`)
-
-1. Propose **2 to 3 concrete options** with short trade-offs, then apply **YAGNI** (You Aren't Gonna Need It) to pick the simplest single vertical slice.
-2. Run `gstack` review based on task size:
-   - **IF** user requested fast/autonomous planning -> Read and follow `~/.astack/src/gstack/autoplan/SKILL.md`.
-   - **ELSE IF** new product or multi-file feature -> Read and follow `~/.astack/src/gstack/plan-ceo-review/SKILL.md`, then `~/.astack/src/gstack/plan-eng-review/SKILL.md`.
-   - **ELSE** (small, single-module task) -> Read and follow `~/.astack/src/gstack/plan-eng-review/SKILL.md` only.
-3. **Approval Gate:** Unless `autoplan` is active, ask the user to confirm major scope cuts before Step 5.
-
-## Step 5: Slice Into Atomic Tasks (`superpowers:writing-plans`)
-
-1. Read and follow `~/.astack/src/superpowers/skills/writing-plans/SKILL.md` to turn the approved slice into sequential 2–5 minute tasks.
-2. **STRICT OVERRIDES (Must Obey):**
-   - Do **NOT** create or write to `docs/superpowers/plans/`.
-   - Do **NOT** write `REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development` in the output.
-   - Do **NOT** add features or change architecture decided in Step 4.
-
-## Step 6: Save Files & Stop
-
-1. Write `.astack/blueprint.md` using the exact template below (keep bullet points short and factual):
+## Blueprint template
 
 ```markdown
-# Blueprint: <Feature Name>
+# Blueprint: <feature name>
 
-## Goal & Non-Goals
+## Goal and non-goals
 
-- **Goal:** <1 sentence>
-- **Non-Goals (YAGNI Cuts):** <what we are NOT building now>
+- **Goal:** <one sentence>
+- **Non-goals (YAGNI cuts):** <what we are not building now>
 
-## Verified Stack & Docs
+## Verified stack and docs
 
-- <Library/API versions & key signatures verified in Step 3, or "Local/stdlib only">
+- <library or API versions and key signatures from step 3, or "Local/stdlib only">
 
-## Architecture & Key Decisions
+## Architecture and decisions
 
-- <Short bulleted decisions & target files>
+- <short decisions and target files>
 
-## Atomic Tasks
+## Tasks
 
 - [ ] **Task 1:** <action> | **Files:** `<path>` | **Verify:** `<command>`
 - [ ] **Task 2:** <action> | **Files:** `<path>` | **Verify:** `<command>`
 ```
 
-2. Update `.astack/STATE.md` to set `Last Step: ideation complete` and `Next Command: /build`.
-3. Tell the user: **"Blueprint saved to `.astack/blueprint.md`. Run `/clear` and then `/build`."**
+## Reply
+
+Use at most 5 bullets. Keep sentences under 20 words. Do not add greetings or filler.
+
+```text
+**/ideation** — <blueprint title in one line>
+- Goal: <one line>
+- Cut: <what you left out>
+- Tasks: <count>; first task: <name>
+//Next: /clear then /build
+```

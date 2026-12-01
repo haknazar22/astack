@@ -1,60 +1,50 @@
 ---
 name: test
-description: Verifies changes with concrete terminal/state proof, blocks flake-masking, and routes remaining work.
+description: Use after /build, or when Test Status in .astack/STATE.md is not PASS. Runs every check, proves the result with real command output, and routes to /ship or /build.
 ---
 
-# Test Workflow
+# /test
 
-Follow Steps 1 to 6 in exact order. Do NOT skip steps. Never expose or invoke upstream slash commands directly.
+Goal: prove the change works. Never fake a pass.
 
-## Precedence Rule
+**Upstream files:** read one at a time. If a file has a section index, read only the sections that apply. Skip telemetry, update checks, and plan-mode steps. Where it says `AskUserQuestion`, ask in plain chat. If it conflicts with this file, this file wins. If a file is missing, stop and tell the user to run `npx github:haknazar22/astack update`.
 
-- `pstack` governs verification discipline and benchmark checks.
-- Never delete existing tests, weaken assertions, add `.skip`, or insert `sleep()` / `waitForTimeout()` calls to force a pass.
+## Steps
 
----
+1. Read `.astack/STATE.md`, `.astack/mistakes.md`, and `.astack/blueprint.md` if it exists. If STATE.md is missing, stop and reply `//Next: /start`.
+2. Read the project's existing tests so new tests match their style. Run `git diff` to see what changed and which callers may break.
+3. Read `~/.astack/src/pstack/skills/create-verification-skill/SKILL.md`.
+4. Run every check the project has: the full test suite, the type checker, and the linter, plus every acceptance check in the blueprint. Prove each result with exit code `0`, an API response, or a database state. Your own statement is not proof.
+5. Read every file in **Extra files** whose condition matches, and run its checks.
+6. If a check fails, fix it and run it again. After 2 failed fixes, read `~/.astack/src/superpowers/skills/systematic-debugging/SKILL.md`, find the root cause, and fix that. Then add a one-line rule to `.astack/mistakes.md`. If a check still fails, use a `FAIL` row in step 8.
+7. Audit the test files in `git diff`. There must be no deleted tests, no `.skip` or `.only`, no `sleep()` or `waitForTimeout()`, and no weakened assertions.
+8. Pick the route with the first row of **Route** that matches. Edit `.astack/STATE.md` with its `Test Status` and `Next Command`. Set `Last Step` to `test complete` or `test failed`.
 
-## Step 1: Load Context & Blueprint Acceptance Criteria (Mandatory)
+**Extra files** (read every row that matches)
 
-1. Read `.astack/STATE.md`, `.astack/mistakes.md`, and `.astack/blueprint.md`.
-2. Inspect existing test files, helpers, and fixtures first so any new tests match repo conventions.
-3. Run `git diff` to identify all changed files and trace affected callers/consumers (`what-could-break`).
+| When | Read |
+| :--- | :--- |
+| the diff touches UI, CSS, routes, or front-end components | `~/.astack/src/agent-browser/skills/agent-browser/SKILL.md`, then `~/.astack/src/gstack/qa/SKILL.md`, then `~/.astack/src/impeccable/.agents/skills/impeccable/reference/critique.md` |
+| the change affects hot paths, queries, or bundle size | `~/.astack/src/pstack/skills/benchmark-checklist/SKILL.md` |
 
-## Step 2: Baseline Verification (`pstack` Leads)
+**Route** (use the first row that matches)
 
-1. Read and follow `~/.astack/src/pstack/skills/create-verification-skill/SKILL.md`.
-2. Run the project's full test suite, typechecker, and linter, plus every acceptance criterion from `.astack/blueprint.md`.
-3. **Prove-It-Ran Rule:** Verify state changes via deterministic assertions (exit code `0`, API response payload, or DB state)—never rely solely on agent narration.
+| When | Test Status | Next Command |
+| :--- | :--- | :--- |
+| every check exited `0` | `PASS` | `/ship` |
+| bugs remain | `FAIL` | `/build` |
+| the plan itself is wrong | `FAIL` | `/ideation` |
 
-## Step 3: Conditional Domain Checks (Load ONLY Matching)
+- For `/build`, first add one line per failure to `.astack/blueprint.md` (create the file if it is missing): `- [ ] **Task N:** Fix <failure> | **Files:** <path> | **Verify:** <command>`.
+- For `/ideation`, write the reason in `Open Blockers`. If `.astack/blueprint.md` exists, rename it to `.astack/blueprint.old.md`.
 
-- **IF** `git diff` touches UI, CSS, routes, or frontend components:
-  1. Read and follow `~/.astack/src/agent-browser/skills/agent-browser/SKILL.md` and `~/.astack/src/gstack/qa/SKILL.md` (verify real DOM/API outcomes, not stuck redirects).
-  2. Read `~/.astack/src/impeccable/.agents/skills/impeccable/reference/critique.md` to audit visual polish.
-- **IF** changes affect hot paths, queries, bundle size, or performance-critical logic:
-  - Read and follow `~/.astack/src/pstack/skills/benchmark-checklist/SKILL.md`.
+## Reply
 
-## Step 4: Failure Circuit Breaker
+Use at most 5 bullets. Keep sentences under 20 words. Do not add greetings or filler.
 
-- **IF** a test fails -> Diagnose and fix up to 2 attempts.
-- **IF** the failure remains after 2 fix attempts -> Stop guessing, read and follow `~/.astack/src/superpowers/skills/systematic-debugging/SKILL.md` to isolate root cause, and log a one-line rule in `.astack/mistakes.md`.
-
-## Step 5: Anti-Cheat Audit
-
-Before marking tests passed, inspect `git diff` on test files to confirm:
-
-- Zero tests were deleted or marked `.skip` / `.only`.
-- Zero arbitrary `waitForTimeout()` or `sleep()` delays were added.
-- Zero assertions were loosened to hide broken behavior.
-
-## Step 6: Mandatory Exit Check & Handoff
-
-1. **Determine Route:**
-   - **IF** all tests and checks exited `0` -> Set `Test Status: PASS`, `Last Step: test complete`, and `Next Command: /ship` in `.astack/STATE.md`.
-   - **ELSE IF** implementation bugs remain -> Set `Test Status: FAIL`, `Last Step: test failed`, and `Next Command: /build` in `.astack/STATE.md`.
-   - **ELSE IF** an architectural/scope flaw was uncovered -> Set `Test Status: FAIL`, `Last Step: test blocked`, and `Next Command: /ideation` in `.astack/STATE.md`.
-2. **Reply Format (ASD-STE100 + Hard Caps):**
-   **`/test`** — `<PASS or FAIL + 1-line summary>`
-   - `<raw test/lint/build command & exit code>`
-   - `<remaining blockers or regression notes, or omit if PASS>`
-     `//Next:` `/clear` then `<Next Command>`
+```text
+**/test** — <PASS or FAIL, and a one-line summary>
+- <each check command with its exit code>
+- <remaining blockers, or omit if PASS>
+//Next: /clear then <Next Command>
+```

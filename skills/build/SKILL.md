@@ -1,69 +1,52 @@
 ---
 name: build
-description: Implements .astack/blueprint.md cleanly under pstack guardrails, conditional domain skills, and strict exit proof.
+description: Use when .astack/blueprint.md has unchecked tasks, or the user asks to implement or fix code. Saves a checkpoint, completes the blueprint task by task, and audits the diff.
 ---
 
-# Build Workflow
+# /build
 
-Follow Steps 1 to 6 in exact order. Do NOT skip steps. Do NOT invoke upstream slash commands directly.
+Goal: finish every task in `.astack/blueprint.md`. Add nothing else.
 
-## Precedence Rule
+**Upstream files:** read one at a time. If a file has a section index, read only the sections that apply. Skip telemetry, update checks, and plan-mode steps. Where it says `AskUserQuestion`, ask in plain chat. If it conflicts with this file, this file wins. If a file is missing, stop and tell the user to run `npx github:haknazar22/astack update`.
 
-- `pstack` `poteto-mode` always governs coding style, surgical scope, blast-radius safety, verification, and cleanup.
-- External skills (`superpowers`, `vercel`, `Impeccable`, `context7`) are scoped helpers only. If rules conflict, `pstack` wins.
+## Steps
 
----
+1. Read `.astack/STATE.md`, `.astack/mistakes.md`, and `.astack/blueprint.md`. If STATE.md is missing, stop and reply `//Next: /start`. If the blueprint is missing or has no `- [ ]` task, stop and reply `//Next: /start`.
+2. Run `node "~/.astack/pkg/bin/astack.js" checkpoint`. It saves your work as a Git tag or stash. If it fails, stop and show the error.
+3. Read `~/.astack/src/pstack/skills/poteto-mode/SKILL.md`. It always rules code style, scope, safety, and cleanup.
+4. Read every file in **Extra files** whose condition matches. If two files conflict, `poteto-mode` wins.
+5. Do each unchecked task in order:
+   1. Make the change. Never leave `TODO`, `FIXME`, stubs, or empty handlers.
+   2. Run the task's `Verify:` command.
+   3. If it exits `0`, change that task from `- [ ]` to `- [x]` in the blueprint.
+6. If the same problem fails twice, stop guessing. Read `~/.astack/src/superpowers/skills/systematic-debugging/SKILL.md`, find the root cause, and add a one-line rule to `.astack/mistakes.md`.
+7. Run `git status` and `git diff` once. Check that every task is `- [x]`, no unrelated file changed, and the diff has no real `.env` file (`.env.example` is fine), no secret, and no `TODO` or `FIXME`.
+8. Edit `.astack/STATE.md`: `Test Status: PENDING`, `Last Step: build complete`, `Next Command: /test`.
 
-## Step 1: Safety, Memory & Git Checkpoint (Mandatory)
+Done when no `- [ ]` is left, every `Verify:` command exited `0`, and the diff is clean.
 
-1. Read `.astack/STATE.md`, `.astack/mistakes.md`, and `.astack/blueprint.md`.
-   - **IF** `.astack/blueprint.md` is missing or has zero `- [ ]` tasks -> Stop and tell the user: `//Next:` `/ideation`
-2. Inspect `git status` and create a checkpoint before editing any file:
-   - **IF** working tree is clean -> Run `git tag astack-checkpoint-$(date +%Y%m%d-%H%M%S)`.
-   - **IF** uncommitted changes exist -> Run `git stash push -u -m "astack-checkpoint-$(date +%Y%m%d-%H%M%S)"` and re-apply (`git stash pop`) before coding.
+**Extra files** (read every row that matches, top to bottom)
 
-## Step 2: Load `pstack` Core & Conditional Skills
+| When | Read |
+| :--- | :--- |
+| the module is unfamiliar | `~/.astack/src/pstack/skills/how/SKILL.md` |
+| a task touches 2 or more files | `~/.astack/src/pstack/skills/architect/SKILL.md` |
+| you change a shared helper, type, or schema (read before you change its signature) | `~/.astack/src/pstack/skills/blast-radius/SKILL.md` |
+| you write logic, API routes, state machines, or bug fixes | `~/.astack/src/superpowers/skills/test-driven-development/SKILL.md` |
+| the project uses React or Next.js | `~/.astack/src/vercel-agent-skills/skills/react-best-practices/SKILL.md` |
+| you change UI, CSS, or front-end components | `~/.astack/src/impeccable/.agents/skills/impeccable/SKILL.md` |
+| a third-party library gives API or version errors | `~/.astack/src/context7/skills/find-docs/SKILL.md` |
+| the blueprint has 3 or more independent modules | `~/.astack/src/superpowers/skills/subagent-driven-development/SKILL.md` (put the `poteto-mode` rules and `.astack/mistakes.md` in every sub-agent prompt) |
 
-1. **Always Active:** Read and follow `~/.astack/src/pstack/poteto-mode/SKILL.md` (edit only files required by `.astack/blueprint.md`; no unrelated refactors).
-2. **Conditional Routing (Load ONLY matching skills):**
-   - **IF** working in an unfamiliar module/directory -> Read and follow `~/.astack/src/pstack/how/SKILL.md`.
-   - **IF** feature spans 2+ files -> Read and follow `~/.astack/src/pstack/architect/SKILL.md`.
-   - **IF** editing shared utilities, types, schemas, or helpers -> Read and follow `~/.astack/src/pstack/blast-radius/SKILL.md` _before_ modifying signatures.
-   - **IF** implementing logic, API routes, state machines, or bug fixes -> Read and follow `~/.astack/src/superpowers/skills/test-driven-development/SKILL.md` (Red-Green-Refactor within `poteto-mode` rules; verify in task batches, not redundant per-line review loops).
-   - **IF** `.astack/STATE.md` or `package.json` includes React or Next.js -> Read and follow `~/.astack/src/vercel-labs/skills/react-best-practices/SKILL.md`.
-   - **IF** modifying UI, CSS, or frontend components -> Read and follow `~/.astack/src/impeccable/SKILL.md` (Vercel owns data/SSR boundaries; `Impeccable` owns visual polish).
-   - **IF** touching auth, permissions, payments, or SQL/DB queries -> Audit changes against OWASP top risks (authz bypass, injection, exposed secrets).
-   - **IF** a third-party library throws API/version errors -> Read and follow `~/.astack/src/context7/skills/context7-cli/SKILL.md` (`npx ctx7@latest`) to verify exact signatures.
-   - **IF** `.astack/blueprint.md` has 3+ independent modules -> Read and follow `~/.astack/src/superpowers/skills/subagent-driven-development/SKILL.md`, injecting `poteto-mode` and `.astack/mistakes.md` constraints into every sub-agent prompt.
+If you touch auth, permissions, payments, or SQL, also check for broken access control, injection, and exposed secrets.
 
-## Step 3: Execute Blueprint Tasks & Update Live Ledger
+## Reply
 
-1. Work through `.astack/blueprint.md` tasks sequentially (or via isolated sub-agents if 3+ modules).
-2. **Anti-Stub Rule:** Never write `TODO`, `FIXME`, `Not implemented`, mock placeholders, or empty handlers.
-3. After completing each task:
-   - Run that task's exact `Verify:` command in the terminal.
-   - **ONLY IF** the command exits `0` -> Edit `.astack/blueprint.md` to change `- [ ]` to `- [x]` for that task.
+Use at most 5 bullets. Keep sentences under 20 words. Do not add greetings or filler.
 
-## Step 4: Failure Circuit Breaker
-
-- **IF** 2 consecutive build or test attempts fail on the same issue -> Stop guessing, read and follow `~/.astack/src/superpowers/skills/systematic-debugging/SKILL.md` to isolate the root cause, and log a one-line prevention rule in `.astack/mistakes.md`.
-
-## Step 5: Consolidated Diff Audit
-
-1. Run `git diff` and `git status` once across all changes.
-2. Confirm:
-   - Every task in `.astack/blueprint.md` is `[x]`.
-   - Zero unrelated files were modified.
-   - Zero `.env*` files, hardcoded secrets, or `TODO`/`FIXME` stubs exist in the diff.
-
-## Step 6: Mandatory Exit Check & Handoff
-
-Do NOT claim `/build` is finished until every item below is verified:
-
-1. **Exit Proof:** Zero `- [ ]` remain in `.astack/blueprint.md`, zero stubs exist in `git diff`, and final build/verification commands exited `0` (include raw exit status in reply).
-2. **Update State:** Write `Last Step: build complete` and `Next Command: /test` in `.astack/STATE.md`.
-3. **Reply Format (ASD-STE100 + Hard Caps):**
-   **`/build`** — `<1-line summary of completed blueprint>`
-   - `<changed files & raw terminal exit-0 verification proof>`
-   - `<any new rule logged to .astack/mistakes.md, or omit>`
-     `//Next:` `/clear` then `/test`
+```text
+**/build** — <one-line summary>
+- <changed files, and the verify command with its exit code>
+- <new rule added to .astack/mistakes.md, or omit>
+//Next: /clear then /test
+```

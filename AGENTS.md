@@ -1,59 +1,52 @@
 <!-- BEGIN ASTACK -->
-
 # astack
 
+astack adds slash commands to this chat (in Codex, `$` replaces `/`). Run the command the user names. If the user asks for work (build, fix, change, continue, finish) and names no command, run the first line below that matches. Answer questions normally.
+
 <!-- ASTACK_COMMAND:start -->
-
+- `.astack/STATE.md` is missing, or its `Next Command` is `/start`: run `/start`.
 <!-- ASTACK_COMMAND:ideation -->
-
+- `.astack/blueprint.md` is missing: run `/ideation`.
 <!-- ASTACK_COMMAND:build -->
-
+- The blueprint has a `- [ ]` task: run `/build`.
 <!-- ASTACK_COMMAND:test -->
-
+- STATE.md does not say `Test Status: PASS`: run `/test`. (After you change code outside a workflow, set `Test Status: PENDING`.)
 <!-- ASTACK_COMMAND:ship -->
+- Otherwise: run `/ship`.
 
-State assumptions first. Write minimal code and edit only task files. Before `/build`, inspect Git and checkpoint with an `astack-checkpoint-<timestamp>` tag, or stash uncommitted work. Never delete or weaken tests or fake passes. Never expose secrets/API keys or run destructive commands without confirmation. Read `.astack/mistakes.md` before `/build` and `/ship`; log each fix or user correction as one line. Never expose upstream commands to users. If a bug is fixed outside a workflow, log a lesson, set `Next Command: /build` in `.astack/STATE.md`, and recommend `/clear` then `/build` with one plain-English sentence explaining why.
-
+Rules:
+- State assumptions first. Write minimal code. Edit only files the task needs.
+- Never delete tests, weaken assertions, or fake a pass.
+- Never expose secrets or API keys. Never run destructive commands without asking.
+- Read `.astack/mistakes.md` before you write or ship code. Log each fix or user correction there as one line.
+- Only suggest astack commands, never a helper skill's own command.
+- End every astack reply with `//Next:` and one command or question.
 <!-- END ASTACK -->
 
-## User-Facing Response Style (ASD-STE100 + Hard Caps)
+# Working on this repo
 
-Apply these rules to every user-facing reply, regardless of workflow.
+The block above (between the markers) is installed into users' global AI instructions. Everything below is for people and AI agents who edit astack itself.
 
-- Use zero filler: omit greetings, praise, apologies, and closing remarks.
-- Use active voice and simple sentences of no more than 20 words.
-- Put one idea in each bullet.
-- Report outcomes, not steps. Do not narrate tool calls.
-- Use no more than five bullets per section.
-- Give three or more blockers or risks IDs, such as `B1` or `R1`.
-- Exceed five bullets only for `/ideation` architectural reviews or complex debugging.
-- End every reply with `//Next:` and one copy-pasteable command or focused question.
+astack is a zero-dependency Node.js CLI plus five short skill files. It links upstream skills by reference and never copies their code.
 
-Use this format:
+## Map
 
-**`<workflow>`** — `<one-line outcome>`
+| Path | Purpose |
+| :--- | :--- |
+| `skills/<command>/SKILL.md` | The five wrappers. AI models read these as prompts. |
+| `AGENTS.md` | The marked block is copied into editors' global instructions. |
+| `registry.json` | Upstream repos, skill paths, and which command loads which skill. |
+| `bin/cli.js` | The installer and CLI: `init`, `update`, `doctor`, `check`, `state`, `checkpoint`, `rollback`, `guard`, `uninstall`. |
+| `bin/guard.js` | Optional hook that blocks secret writes and destructive commands. |
+| `tests/` | `node --test tests/wrappers.test.js` takes 1 second. `npm test` runs everything. All tests must pass before every commit. |
 
-- `<fact, decision, or changed file>`
-- `<fact, decision, or changed file>`
-  **Blockers/Risks:** `<omit if none>`
-  `//Next:` `<single command or focused question>`
+## Rules for editing wrappers
 
-## Universal Auto-Router (No Slash Command Given)
+AI models read the wrappers, so keep them simple.
 
-When a user asks to build, fix, or change code without naming a skill, check files in exact order:
-
-1. **IF** `.astack/STATE.md` is missing -> Run `/start`.
-2. **ELSE IF** `.astack/blueprint.md` is missing -> Run `/ideation`.
-3. **ELSE IF** `.astack/blueprint.md` contains `- [ ]` -> Run `/build`.
-4. **ELSE IF** `.astack/STATE.md` does NOT say `Test Status: PASS` -> Run `/test`.
-5. **ELSE** -> Run `/ship`.
-
-## Universal Completion Gate (All 5 Skills)
-
-A skill is NEVER finished until its **Exit Proof** exists on disk and in terminal output:
-
-- **`/start` Exit Proof:** `.astack/STATE.md` and `.astack/mistakes.md` exist on disk, `.astack/` is in `.git/info/exclude`, and zero app code was written.
-- **`/ideation` Exit Proof:** `.astack/blueprint.md` exists with at least one `- [ ]` atomic task, exact file paths, and a `Verify:` command per task.
-- **`/build` Exit Proof:** Zero `- [ ]` remain in `.astack/blueprint.md`, `git diff` has zero `TODO`/`FIXME`/stub handlers, and every task's `Verify:` command exited `0`.
-- **`/test` Exit Proof:** Full test suite + blueprint acceptance checks exited `0` (raw terminal output pasted), zero `waitForTimeout()`/`sleep()` hacks, and `.astack/STATE.md` records `Test Status: PASS`.
-- **`/ship` Exit Proof:** `git status` shows zero staged `.env*` or secrets, docs/PR text cleaned via `unslop`, and delivery/commit/PR command exited `0`.
+1. Every `~/.astack/src/...` path must be `<source>/<registry path>/SKILL.md` from `registry.json`. `npm test` checks this.
+2. A wrapper must read every skill listed under its own command in `registry.json`, and no others.
+3. Stay under the word budgets in `tests/wrappers.test.js`. Use short numbered steps, plain words, tables for conditions, and one fixed reply template.
+4. State files use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold, bullets, or other markup there.
+5. If you change what a wrapper writes to `.astack/STATE.md` or `.astack/blueprint.md`, update the router lines in the block above.
+6. After every wrapper edit, run `node --test tests/wrappers.test.js`.

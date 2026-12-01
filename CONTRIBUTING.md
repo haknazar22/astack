@@ -2,34 +2,45 @@
 
 ## Core philosophy
 
-astack never vendors third-party skill code. Keep contributions to the registry,
-thin routing wrappers in `skills/`, and the CLI or documentation needed to support
-them. Upstream authors retain ownership of their work.
+astack never vendors third-party skill code. Keep contributions to the registry, the five wrappers in `skills/`, and the CLI or documentation that supports them. Upstream authors retain ownership of their work.
 
 ## Add or update an upstream skill
 
-1. Add or update a source under `sources` in `registry.json`. Set its upstream
-   GitHub `repo`, list required setup under `prerequisites`, and map each skill
-   name under `skills` to one or more candidate paths relative to that repository's
-   root.
-2. Add the source name to `precedence`. Sources are checked in order; later sources
-   take precedence when they provide the same skill name.
-3. Add background skill names to the appropriate `commandSkills` entries, then
-   update the wrapper to load each only when its context matches. Installers must
-   link only the five astack workflows, never upstream skill names.
-4. Update the corresponding thin wrapper under `skills/` if the workflow or
-   instructions change. Do not copy upstream skill code into this repository.
-5. Run the test suites:
+1. Add or update a source under `sources` in `registry.json`. Set its GitHub `repo`, list required setup under `prerequisites`, and map each skill name under `skills` to one or more candidate paths relative to that repository's root.
+2. Add the source name to `precedence`. Sources are checked in order; later sources take precedence when they provide the same skill name.
+3. Add each skill name to the matching `commandSkills` entry. Installers link only the five astack workflows, never upstream skill names.
+4. Add a row to that command's table in `skills/<command>/SKILL.md`. Write the path as `~/.astack/src/<source>/<registry path>/SKILL.md`. Do not copy upstream code into this repository.
+5. Run `npm test`. It checks that every path in a wrapper exists in `registry.json`, belongs to that wrapper's command, and that every registered skill is used.
+6. Open a pull request that explains the workflow fit, any overlap or precedence decisions, prerequisites, and evidence for the recommendation.
 
-   ```sh
-   npm test
-   ```
+## Write wrappers that small models can follow
 
-   On Windows, also run the PowerShell installer tests:
+The wrappers in `skills/` are prompts. Small models read them, so keep them literal.
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.test.ps1
-   ```
+- **Layout:** frontmatter, `# /<command>`, a one-line goal, `## Steps` (numbered, one action each), tables for conditions, and `## Reply` with a fixed template that ends in `//Next:`.
+- **Description:** start with "Use when" (or "Use first" or "Use after"). Do not put a colon followed by a space, or a `#`, in it. Either one breaks plain YAML.
+- **Exact text:** put file names, commands, and values in backticks. Say what happens when a step fails: stop and show the error, or give the exact next command.
+- **Plain words:** write "Read X" and "Run Y". Avoid jargon and abstract rules. Keep sentences short.
+- **Tables for routing:** say whether to read every matching row or only the first one.
+- **No shell dialects:** do not use bash-only syntax such as `$(date)`. Windows agents run PowerShell. Move deterministic work into a CLI command, as `state` and `checkpoint` do.
+- **State files:** use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold or bullets.
+- **Size:** stay under the word budgets in `tests/wrappers.test.js`.
+- **Flow changes:** if a wrapper writes new values to `STATE.md` or the blueprint, update the router lines in the marked block of `AGENTS.md`, and check that no command can reach a dead end.
 
-6. Open a pull request explaining the workflow fit, any overlap or precedence
-   decisions, prerequisites, and evidence for the recommendation.
+## Checks
+
+```sh
+# About one second: wrapper layout, paths, budgets, router, docs
+node --test tests/wrappers.test.js
+
+# Everything, about two minutes
+npm test
+```
+
+Run `npm test` before every commit. The `Doctor` workflow also installs astack against the real upstream repositories every day, so a renamed upstream path fails CI.
+
+On Windows, also run the installer-shim test. CI does not run it:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.test.ps1
+```

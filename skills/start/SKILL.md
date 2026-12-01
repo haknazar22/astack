@@ -1,65 +1,49 @@
 ---
 name: start
-description: Detects project stack, initializes or resumes .astack/ state files, and routes to the exact next workflow without writing code.
+description: Use first in a project, when .astack/STATE.md is missing, or when the next step is unclear. Detects the stack, creates the .astack/ state files, and picks the next command. Writes no application code.
 ---
 
-# Start Workflow
+# /start
 
-Follow Steps 1 to 5 in exact order. Do NOT write, scaffold, or edit application code.
+Goal: set up `.astack/` and pick the next command. Do not write application code.
 
----
+## Steps
 
-## Step 1: Inspect Workspace & Git State (Read-Only)
+1. Run `git status`. Note the branch and any changed files.
+2. Find the stack. Look for `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, and `Makefile`. Note the language, framework, test command, and build command.
+3. Run `node "~/.astack/pkg/bin/astack.js" state`. It creates `.astack/STATE.md` and `.astack/mistakes.md` if they are missing, and hides `.astack/` from Git. If it fails, stop and show the error.
+4. Pick `Next Command`. Use the first row that matches.
 
-1. Check `git status` and top-level project files (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `Makefile`, `.cursor/`, `.claude/`).
-2. Detect:
-   - **Repo type:** `greenfield` (no app source files yet) or `existing`.
-   - **Tech stack & commands:** Framework, language, test runner, and build/lint scripts.
-   - **Git state:** Current branch and whether uncommitted changes exist.
+| When | Next Command |
+| :--- | :--- |
+| `.astack/blueprint.md` has a `- [ ]` task | `/build` |
+| all blueprint tasks are `- [x]` and `Test Status` is not `PASS` | `/test` |
+| all blueprint tasks are `- [x]` and `Test Status: PASS` | `/ship` |
+| the user wants one small fix in known files | `/build` (first write a one-task blueprint, see below) |
+| anything else: new app, new feature, unclear scope | `/ideation` |
 
-## Step 2: Initialize or Preserve `.astack/` Memory
+5. For the small-fix row only: write the one-task blueprint (template below).
+6. Edit `.astack/STATE.md`. Keep `Decisions` and `Test Status` if they have values. Set `Goal` (one sentence), `Stack` (language, framework, test command), `Last Step: start complete`, and `Next Command`.
+7. Check that both state files exist and that you changed no application file.
 
-1. **IF** `.git/` exists -> Ensure `.astack/` is listed in `.git/info/exclude` (append if missing; never touch `.gitignore`).
-2. Create `.astack/` directory if missing:
-   - **IF** `.astack/mistakes.md` is missing -> Create it with `# Project Mistakes & Durable Rules` header.
-   - **IF** `.astack/STATE.md` already exists -> Read and preserve existing `Goal`, `Decisions`, and `Test Status` notes.
+## One-task blueprint (small fix only)
 
-## Step 3: Classify Task & Choose Route (Deterministic Rules)
-
-Inspect the user's request alongside `.astack/STATE.md` and `.astack/blueprint.md`:
-
-- **Route 1 (`Resume in-flight work`):**
-  - **IF** `.astack/blueprint.md` exists and has unchecked `- [ ]` tasks -> Set `Mode: resume` and `Next Command: /build`.
-  - **ELSE IF** `.astack/blueprint.md` has all `[x]` tasks and `Test Status` is not `PASS` -> Set `Mode: verify` and `Next Command: /test`.
-- **Route 2 (`Small, clear bugfix or single-file tweak`):**
-  - **IF** user describes a concrete, small bugfix or 1-file change with clear target files and no architectural ambiguity -> Set `Mode: bugfix` and `Next Command: /build`.
-- **Route 3 (`New app, new feature, or unclear scope`):**
-  - **ELSE** (greenfield app, multi-file feature, or ambiguous requirements) -> Set `Mode: feature` (or `greenfield`) and `Next Command: /ideation`.
-
-## Step 4: Write Compact `.astack/STATE.md`
-
-Save a terse, scannable handoff in `.astack/STATE.md` (preserve existing notes; do not bloat):
+Write this to `.astack/blueprint.md`:
 
 ```markdown
-# astack State
+# Blueprint: <fix name>
 
-- **Goal:** <1-sentence user objective>
-- **Stack & Scripts:** <detected language/framework + test/build commands>
-- **Mode:** <greenfield | feature | bugfix | resume | verify>
-- **Decisions:** <preserved decisions or "None yet">
-- **Modified Files:** <dirty git files or "Clean">
-- **Open Blockers:** <ambiguities/risks or "None">
-- **Test Status:** <PENDING | PASS>
-- **Last Step:** start complete
-- **Next Command:** </ideation | /build | /test>
+- [ ] **Task 1:** <the fix> | **Files:** `<path>` | **Verify:** `<test command>`
 ```
 
-## Step 5: Mandatory Exit Check & Handoff
+## Reply
 
-1. **Exit Proof:** Confirm `.astack/STATE.md` and `.astack/mistakes.md` exist on disk, `.astack/` is excluded in `.git/info/exclude`, and zero app files were created or modified.
-2. **Reply Format (ASD-STE100 + Hard Caps):**
-   **`/start`** — `<1-line detected stack & routing decision>`
-   - **Goal:** `<1-line goal>`
-   - **Stack:** `<detected stack & key scripts>`
-   - **Tip:** `<1-sentence plain-English mentor tip tailored to this repo/task>`
-     `//Next:` `/clear` then `<Next Command>`
+Use at most 5 bullets. Keep sentences under 20 words. Do not add greetings or filler.
+
+```text
+**/start** — <detected stack and route in one line>
+- Goal: <one line>
+- Stack: <language, framework, test command>
+- Tip: <one plain sentence that helps with this repo or task>
+//Next: /clear then <Next Command>
+```

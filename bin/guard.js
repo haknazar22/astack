@@ -3,8 +3,19 @@
 
 const fs = require('node:fs');
 
-const secretAssignment = /\b[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PRIVATE[_-]?KEY|ACCESS[_-]?KEY)[A-Z0-9_]*\s*[:=]\s*(['"]?)(?!\s*(?:$|<|\$|your[_ -]?|change[_ -]?me|placeholder|example|process\.env))([^'"`;,}\s]+)\1/i;
-const envWrite = /(?:>\s*|>>\s*|\b(?:tee|touch|cp|mv|install|nano|vim|vi)\b[^;\n]*?)["']?(?:[^;\s"'`]*[\\/])?\.env[^\\/\s"'`]*/i;
+const secretName = '\\b[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PRIVATE[_-]?KEY|ACCESS[_-]?KEY)[A-Z0-9_]*["\']?';
+const notPlaceholder = '(?!\\s*(?:<|\\$|\\{|https?:|your[_ -]?|change[_ -]?me|placeholder|example|xxx|process\\.env))';
+const bareValue = '[^\'"`\\s;|&$()<>]{8,}';
+// In code, an unquoted value is an expression (getToken(), config.key, os.environ[...]); only a quoted literal is a hardcoded secret.
+const quotedSecret = new RegExp(`${secretName}\\s*[:=]\\s*(['"])${notPlaceholder}[^'"\\s]{8,}\\1`, 'i');
+// In a shell command, NAME=value is always a literal, so a bare value counts there too.
+const shellSecret = new RegExp(`${secretName}\\s*=\\s*${notPlaceholder}${bareValue}`, 'i');
+// Config files never evaluate values, so a bare `NAME: value` or `NAME=value` is a literal there as well.
+const configSecret = new RegExp(`${secretName}\\s*[:=]\\s*${notPlaceholder}${bareValue}`, 'i');
+const configFile = /\.(?:ya?ml|ini|properties|conf|cfg|sh|bash|zsh|env)$/i;
+// Templates such as .env.example are meant to be committed, so they are not protected.
+const envTemplate = /\.(?:example|sample|template|dist)$/i;
+const envWrite = /(?:>\s*|>>\s*|\b(?:tee|touch|cp|mv|install|nano|vim|vi)\b[^;\n]*?)["']?(?:[^;\s"'`]*[\\/])?\.env(?![^\\/\s"'`]*\.(?:example|sample|template|dist)(?:$|[\s"'`;]))[^\\/\s"'`]*/i;
 const destructiveCommands = [
   [/\brm\s+-(?:[a-z]*r[a-z]*f[a-z]*|[a-z]*f[a-z]*r[a-z]*)\s+\/(?:\*|[\s;|&]|$)/i, 'recursive force removal of the filesystem root'],
   [/\bgit\s+reset\b[^\n;|&]*\s--hard(?:\s|$)/i, 'git reset --hard'],
@@ -13,7 +24,7 @@ const destructiveCommands = [
 ];
 
 function isEnvPath(value) {
-  return typeof value === 'string' && /(?:^|[\\/])\.env[^\\/]*$/i.test(value);
+  return typeof value === 'string' && /(?:^|[\\/])\.env[^\\/]*$/i.test(value) && !envTemplate.test(value);
 }
 
 function inspect(payload) {
@@ -34,8 +45,11 @@ function inspect(payload) {
 
   const content = [input.content, input.new_string, input.newString, input.text, input.code]
     .filter(value => typeof value === 'string');
-  for (const text of [...content, ...commands]) {
-    if (secretAssignment.test(text)) return 'write contains a hardcoded secret assignment';
+  const target = paths.find(value => typeof value === 'string') || '';
+  const contentSecrets = configFile.test(target) ? [quotedSecret, configSecret] : [quotedSecret];
+  if (content.some(text => contentSecrets.some(pattern => pattern.test(text))) ||
+      commands.some(text => quotedSecret.test(text) || shellSecret.test(text))) {
+    return 'write contains a hardcoded secret assignment';
   }
   return null;
 }

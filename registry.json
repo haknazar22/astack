@@ -4,7 +4,7 @@
   "commandSkills": {
     "start": [],
     "ideation": ["office-hours", "grill-me", "find-docs", "plan-ceo-review", "plan-eng-review", "autoplan", "writing-plans"],
-    "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "test-driven-development", "subagent-driven-development", "react-best-practices", "impeccable"],
+    "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "test-driven-development", "subagent-driven-development", "react-best-practices", "impeccable", "find-docs"],
     "test": ["create-verification-skill", "systematic-debugging", "benchmark-checklist", "agent-browser", "qa", "critique"],
     "ship": ["unslop", "careful", "gstack-ship"]
   },

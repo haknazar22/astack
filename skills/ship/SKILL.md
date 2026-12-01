@@ -1,59 +1,32 @@
 ---
 name: ship
-description: Audits staged changes, cleans docs/PR text, graduates durable rules, and prepares safe delivery.
+description: Use when Test Status in .astack/STATE.md is PASS and the user wants to commit, push, or open a pull request. Cleans docs, audits staged files, and delivers only after the user confirms.
 ---
 
-# Ship Workflow
+# /ship
 
-Follow Steps 1 to 6 in exact order. Do NOT skip steps.
+Goal: deliver the tested work safely. Never push without the user's approval.
 
-## Precedence Rule
+**Upstream files:** read one at a time. If a file has a section index, read only the sections that apply. Skip telemetry, update checks, and plan-mode steps. Where it says `AskUserQuestion`, ask in plain chat. If it conflicts with this file, this file wins. If a file is missing, stop and tell the user to run `npx github:haknazar22/astack update`.
 
-- `pstack` governs cleanup (`unslop`) and repo hygiene.
-- `gstack` governs staged-file safety (`careful`) and PR/release delivery (`ship`).
-- Never push local `astack-checkpoint-*` tags, never push `.env*`/secrets, and never force-push.
+## Steps
 
----
+1. Read `.astack/STATE.md`, `.astack/mistakes.md`, and `.astack/blueprint.md` if it exists. If a task is `- [ ]`, stop and reply `//Next: /build`. If `Test Status: PASS` is missing, stop and reply `//Next: /test`.
+2. Run `git branch --show-current`. Never push to `main` or `master` without the user's approval.
+3. If the change makes `README.md`, `CHANGELOG.md`, or inline docs stale, update them. Then read `~/.astack/src/pstack/skills/unslop/SKILL.md` and use it on docs, comments, commit messages, and PR text.
+4. Run `git status` and `git diff --cached` (or `git diff` if nothing is staged). Read `~/.astack/src/gstack/careful/SKILL.md`. Check that no key, token, real `.env` file (`.env.example` is fine), or `.astack/` file is staged, and that no `TODO` or `FIXME` is left in changed files.
+5. Show `.astack/mistakes.md`. Ask whether a bug or correction from this cycle needs a new one-line rule. If the file has more than 15 lines, suggest moving the oldest rules into `AGENTS.md` or a lint check.
+6. Show the user the target branch, commit summary, and PR title and body. If the branch is `main` or `master`, also offer to create a feature branch first (recommended) and ask which they choose. Ask for explicit approval. Stop until the user says yes.
+7. After approval, read `~/.astack/src/gstack/ship/SKILL.md`. Commit, push the feature branch with `git push origin <branch>`, and open or update the PR. Never use `--tags` or `--force`. Never push `astack-checkpoint-*` tags.
+8. Check that `git status` is clean and the push or PR command exited `0`. Rename `.astack/blueprint.md` (if it exists) to `.astack/blueprint.done.md`. Edit `.astack/STATE.md`: `Test Status: PENDING`, `Last Step: ship complete`, `Next Command: /start`.
 
-## Step 1: Pre-Ship Readiness Gate (Mandatory)
+## Reply
 
-1. Read `.astack/STATE.md`, `.astack/mistakes.md`, and `.astack/blueprint.md` (if present).
-2. Check readiness:
-   - **IF** `.astack/blueprint.md` still has unchecked `- [ ]` tasks -> Stop and reply: `//Next:` `/build`
-   - **IF** `.astack/STATE.md` does NOT record `Test Status: PASS` -> Stop and reply: `//Next:` `/test`
-3. Verify current Git branch (`git branch --show-current`). Never push directly to `main` or `master` unless the user explicitly approves.
+Use at most 5 bullets. Keep sentences under 20 words. Do not add greetings or filler.
 
-## Step 2: Doc Sync & Anti-Slop Cleanup (`pstack:unslop`)
-
-1. Check if code changes require updates to `README.md`, `CHANGELOG.md`, or inline docs, and update them if stale.
-2. Read and follow `~/.astack/src/pstack/skills/unslop/SKILL.md` to strip AI filler/buzzwords from modified docs, comments, commit messages, and PR descriptions.
-
-## Step 3: Staged File & Secret Audit (`gstack:careful`)
-
-1. Run `git status` and `git diff --cached` (or `git diff` if unstaged).
-2. Read and follow `~/.astack/src/gstack/careful/SKILL.md` to verify:
-   - Zero `.env*` files, API keys, tokens, or local `.astack/` files are staged.
-   - Zero `TODO`/`FIXME` debug leftovers remain in changed files.
-   - Local tags match `git tag -l "astack-checkpoint-*"` and are excluded from any push command (`git push origin <branch>`, never `--tags`).
-
-## Step 4: Mistake Memory Graduation
-
-1. Review `.astack/mistakes.md`.
-2. Ask the user if any bug or correction from this cycle should be added as a one-line rule.
-3. **IF** `.astack/mistakes.md` exceeds 15 lines -> Recommend promoting the oldest/most durable rules into `AGENTS.md` (or automated lint/test checks) and pruning them from `mistakes.md`.
-
-## Step 5: Human Confirmation & Delivery (`gstack:ship`)
-
-1. Show the exact target branch, commit summary, and PR title/body to the user.
-2. **Approval Gate:** Ask for explicit user confirmation before executing `git push` or creating/updating a PR.
-3. Once approved, read and follow `~/.astack/src/gstack/ship/SKILL.md` to commit, push the feature branch (without checkpoint tags), and open/update the PR.
-
-## Step 6: Mandatory Exit Check & Handoff
-
-1. **Exit Proof:** Confirm `git status` is clean, zero checkpoint tags were pushed, and the push/PR command exited `0`.
-2. **Update State:** Write `Last Step: ship complete` and `Next Command: /start` in `.astack/STATE.md`.
-3. **Reply Format (ASD-STE100 + Hard Caps):**
-   **`/ship`** — `<1-line summary of commit/PR delivery>`
-   - `<PR URL or branch push exit-0 proof>`
-   - `<mistake rule status or graduation note>`
-     `//Next:` `/start`
+```text
+**/ship** — <one-line delivery summary>
+- <PR URL, or the push command with its exit code>
+- <mistake-rule status>
+//Next: /start
+```

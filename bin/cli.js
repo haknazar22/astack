@@ -25,6 +25,20 @@ const selectionFile = path.join(store, 'selection.json');
 const begin = '<!-- BEGIN ASTACK -->';
 const end = '<!-- END ASTACK -->';
 
+// Agents cannot expand "~" in every tool, so installed text carries the absolute store path.
+function withAbsolutePaths(text) {
+  return text.split('~/.astack').join(store.replace(/\\/g, '/'));
+}
+
+// A partial install must say which commands exist, or the model routes to one that is missing.
+function withInstalledCommands(text, commands) {
+  if (commands.length === wrappers.length) return text;
+  const list = commands.map(command => `\`/${command}\``).join(', ');
+  return `${text.trimEnd()}\n\n## Installed commands\n\nOnly these astack commands are installed: ${list}. ` +
+    'If a step or reply names another astack command, do not run it. ' +
+    'Tell the user it is not installed, and end with `//Next:` and the manual step instead.\n';
+}
+
 function git(args) {
   const result = spawnSync('git', args, { encoding: 'utf8', windowsHide: true });
   if (result.error) throw result.error;
@@ -140,18 +154,23 @@ function selectedSourceSkills(commands) {
 }
 
 function instructionBlock(commands) {
-  const block = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8').trim();
-  if (!block.startsWith(begin) || !block.endsWith(end)) throw new Error('AGENTS.md must contain an astack instruction block');
+  const file = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
+  const start = file.indexOf(begin);
+  const finish = file.indexOf(end);
+  if (start === -1 || finish < start) throw new Error('AGENTS.md must contain an astack instruction block');
+  // Only the marked region is installed; the rest of AGENTS.md is guidance for contributors.
+  const block = file.slice(start, finish + end.length);
   const selected = new Set(commands);
   const seen = new Set();
-  const rendered = block.replace(/^<!-- ASTACK_COMMAND:([a-z0-9-]+) -->\r?\n([^\r\n]*)/gm, (line, command, content) => {
+  const rendered = block.replace(/^<!-- ASTACK_COMMAND:([a-z0-9-]+) -->\r?\n([^\r\n]*)(\r?\n)?/gm, (line, command, content, newline = '') => {
     if (!wrappers.includes(command) || seen.has(command)) throw new Error(`Invalid or duplicate AGENTS.md command marker: ${command}`);
     seen.add(command);
-    return selected.has(command) ? content : '';
+    // An unselected command drops its whole line, so no blank line is left behind.
+    return selected.has(command) ? content + newline : '';
   });
   const missing = wrappers.filter(command => !seen.has(command));
   if (missing.length) throw new Error(`Missing AGENTS.md command marker(s): ${missing.join(', ')}`);
-  return rendered.trim();
+  return withAbsolutePaths(rendered.trim());
 }
 
 function syncSource(name, source, skillNames) {
@@ -404,8 +423,18 @@ function printDiagnostics(diagnostics) {
   }
 }
 
+// Wrappers run this pinned copy (not npx), so `state` and `checkpoint` work offline and never fetch new code.
+function installPackageCopy() {
+  const copy = path.join(store, 'pkg');
+  if (normalizePath(root) === normalizePath(copy)) return;
+  fs.rmSync(copy, { recursive: true, force: true });
+  for (const entry of ['bin', 'skills', 'AGENTS.md', 'registry.json']) {
+    fs.cpSync(path.join(root, entry), path.join(copy, entry), { recursive: true });
+  }
+}
+
 function install(commands, { hooks: enableHooks = false } = {}) {
-  for (const dir of [store, path.join(store, 'src'), path.join(store, 'skills')]) {
+  for (const dir of [store, path.join(store, 'src'), path.join(store, 'skills'), path.join(store, 'pkg')]) {
     if (exists(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`Refusing to use symlinked store path: ${dir}`);
   }
   if (exists(selectionFile) && fs.lstatSync(selectionFile).isSymbolicLink()) {
@@ -431,8 +460,12 @@ function install(commands, { hooks: enableHooks = false } = {}) {
   for (const wrapper of commands) {
     const source = path.join(root, 'skills', wrapper);
     if (!fs.existsSync(path.join(source, 'SKILL.md'))) throw new Error(`Missing wrapper: ${source}`);
-    fs.cpSync(source, path.join(store, 'skills', wrapper), { recursive: true });
+    const installed = path.join(store, 'skills', wrapper);
+    fs.cpSync(source, installed, { recursive: true });
+    const skillFile = path.join(installed, 'SKILL.md');
+    fs.writeFileSync(skillFile, withInstalledCommands(withAbsolutePaths(fs.readFileSync(skillFile, 'utf8')), commands));
   }
+  installPackageCopy();
   fs.copyFileSync(path.join(root, 'bin', 'guard.js'), path.join(store, 'guard.js'));
   const managedNames = new Set([
     ...oldNames,
@@ -517,6 +550,14 @@ function doctor({ commands = readSelection(), includePrerequisites = true, detai
       fix: passed ? '' : 'npx github:haknazar22/astack update'
     });
   }
+
+  const cliCopy = path.join(store, 'pkg', 'bin', 'astack.js');
+  diagnostics.push({
+    status: exists(cliCopy) ? 'PASS' : 'MISSING',
+    check: `CLI copy ${cliCopy}`,
+    result: exists(cliCopy) ? 'present' : 'missing; /start and /build need it',
+    fix: exists(cliCopy) ? '' : 'npx github:haknazar22/astack update'
+  });
 
   if (includePrerequisites) {
     for (const [sourceName, selected] of sourceSkills) {
@@ -622,7 +663,18 @@ function initializeProjectState(projectDir = process.cwd()) {
 
   const stateFile = path.join(stateDir, 'STATE.md');
   if (!exists(stateFile)) {
-    fs.writeFileSync(stateFile, `# Project state\n\n- Stack: ${stackText}\n- Last Step: Initialized by astack\n- Next Command: /start\n`);
+    fs.writeFileSync(stateFile, [
+      '# astack state',
+      '',
+      'Goal: (not set)',
+      `Stack: ${stackText}`,
+      'Decisions: None yet',
+      'Open Blockers: None',
+      'Test Status: PENDING',
+      'Last Step: state initialized',
+      'Next Command: /start',
+      ''
+    ].join('\n'));
   }
   const mistakesFile = path.join(stateDir, 'mistakes.md');
   if (!exists(mistakesFile)) {
@@ -662,6 +714,43 @@ function initializeProjectState(projectDir = process.cwd()) {
     gitExcluded = true;
   }
   console.log(`Project state ready (${stackText})${gitExcluded ? '; .astack/ is excluded from Git' : ''}.`);
+}
+
+// Saves the working state so `rollback` can restore it. `rollback` sorts checkpoints by the UTC stamp in the name.
+function checkpoint() {
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true });
+  if (top.error) throw top.error;
+  if (top.status !== 0) {
+    console.log('No usable Git repository here: checkpoint skipped.');
+    return;
+  }
+  const repository = top.stdout.trim();
+  const head = spawnSync('git', ['-C', repository, 'rev-parse', '--verify', '--quiet', 'HEAD'], {
+    encoding: 'utf8',
+    windowsHide: true
+  });
+  if (head.status !== 0) {
+    console.log('No commit yet: checkpoint skipped. Make one commit to enable rollback.');
+    return;
+  }
+  const label = `astack-checkpoint-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`;
+  if (git(['-C', repository, 'status', '--porcelain', '--untracked-files=all'])) {
+    const stashTip = () => spawnSync('git', ['-C', repository, 'rev-parse', '--quiet', '--verify', 'refs/stash'], {
+      encoding: 'utf8',
+      windowsHide: true
+    }).stdout.trim();
+    const before = stashTip();
+    git(['-C', repository, 'stash', 'push', '--include-untracked', '-m', label]);
+    // If nothing was stashed, applying `stash@{0}` would apply an unrelated older stash, so fall back to a tag.
+    if (stashTip() !== before) {
+      // `apply`, not `pop`: the stash entry must stay because it is the checkpoint.
+      git(['-C', repository, 'stash', 'apply', '--index']);
+      console.log(`Checkpoint saved: stash "${label}". Your changes are still in place.`);
+      return;
+    }
+  }
+  git(['-C', repository, 'tag', label]);
+  console.log(`Checkpoint saved: tag ${label}.`);
 }
 
 function checkpointTime(label, fallback) {
@@ -807,6 +896,7 @@ function helpText() {
     '       astack doctor [--links-only]',
     '       astack check',
     '       astack state',
+    '       astack checkpoint',
     '       astack guard [command]',
     '       astack rollback | undo',
     '       astack uninstall',
@@ -824,12 +914,12 @@ function main() {
     return;
   }
 
-  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'guard', 'rollback', 'undo', 'uninstall']);
+  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'checkpoint', 'guard', 'rollback', 'undo', 'uninstall']);
   let command = 'init';
   if (args.length && commands.has(args[0])) {
     command = args.shift();
   } else if (args.length && !args[0].startsWith('-')) {
-    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, guard, rollback, or uninstall.`);
+    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, checkpoint, guard, rollback, or uninstall.`);
   }
 
   if (command === 'init' || command === 'update') {
@@ -853,6 +943,9 @@ function main() {
   } else if (command === 'state') {
     if (args.length) throw new Error('Unexpected arguments');
     initializeProjectState();
+  } else if (command === 'checkpoint') {
+    if (args.length) throw new Error('Unexpected arguments');
+    checkpoint();
   } else if (command === 'guard') {
     runGuard(args);
   } else if (command === 'rollback' || command === 'undo') {

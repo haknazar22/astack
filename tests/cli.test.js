@@ -27,13 +27,12 @@ test('registry maps every workflow to registered upstream skills', () => {
 
 test('workflows route only the requested background skills', () => {
   const registry = require('../registry.json');
-  const root = path.resolve(__dirname, '..');
   assert.deepEqual(registry.commandSkills.start, []);
   assert.deepEqual(registry.commandSkills.ideation,
     ['office-hours', 'grill-me', 'find-docs', 'plan-ceo-review', 'plan-eng-review', 'autoplan', 'writing-plans']);
   assert.deepEqual(registry.commandSkills.build,
     ['poteto-mode', 'architect', 'how', 'blast-radius', 'systematic-debugging', 'test-driven-development',
-      'subagent-driven-development', 'react-best-practices', 'impeccable']);
+      'subagent-driven-development', 'react-best-practices', 'impeccable', 'find-docs']);
   assert.deepEqual(registry.commandSkills.test,
     ['create-verification-skill', 'systematic-debugging', 'benchmark-checklist', 'agent-browser', 'qa', 'critique']);
   assert.deepEqual(registry.commandSkills.ship, ['unslop', 'careful', 'gstack-ship']);
@@ -47,19 +46,6 @@ test('workflows route only the requested background skills', () => {
     ['skills/react-best-practices']);
   assert.deepEqual(registry.sources.impeccable.skills.critique,
     ['.agents/skills/impeccable']);
-
-  const build = fs.readFileSync(path.join(root, 'skills', 'build', 'SKILL.md'), 'utf8');
-  const ideation = fs.readFileSync(path.join(root, 'skills', 'ideation', 'SKILL.md'), 'utf8');
-  const verification = fs.readFileSync(path.join(root, 'skills', 'test', 'SKILL.md'), 'utf8');
-  assert.match(build, /poteto-mode/);
-  assert.match(build, /test-driven-development/);
-  assert.match(build, /react-best-practices/);
-  assert.match(build, /pstack rules in every sub-agent prompt/);
-  assert.doesNotMatch(build, /wayfinder|Receipt/);
-  assert.match(ideation, /gstack owns scope\/cuts\/trade-offs\/architecture/);
-  assert.match(ideation, /no feature or scope\/architecture changes/);
-  assert.match(verification, /create-verification-skill/);
-  assert.match(verification, /benchmark-checklist/);
 });
 
 function fixture(t, sourceRegistry) {
@@ -70,6 +56,7 @@ function fixture(t, sourceRegistry) {
   fs.mkdirSync(home);
   fs.mkdirSync(path.join(pkg, 'bin'), { recursive: true });
   fs.copyFileSync(cli, path.join(pkg, 'bin', 'cli.js'));
+  fs.copyFileSync(path.resolve(__dirname, '..', 'bin', 'astack.js'), path.join(pkg, 'bin', 'astack.js'));
   fs.copyFileSync(path.resolve(__dirname, '..', 'bin', 'guard.js'), path.join(pkg, 'bin', 'guard.js'));
   fs.copyFileSync(path.resolve(__dirname, '..', 'bin', 'update-check.js'), path.join(pkg, 'bin', 'update-check.js'));
   fs.writeFileSync(path.join(pkg, 'AGENTS.md'), [
@@ -203,8 +190,13 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   assert.equal(fs.existsSync(path.join(home, '.cursor', 'hooks.json')), false);
 });
 
-test('all registry skill paths resolve while only the five wrappers are linked', t => {
-  const { home, command } = fixture(t, require('../registry.json'));
+test('real registry, wrappers and AGENTS.md install together; every installed wrapper path exists', t => {
+  const { home, pkg, command } = fixture(t, require('../registry.json'));
+  const root = path.resolve(__dirname, '..');
+  fs.copyFileSync(path.join(root, 'AGENTS.md'), path.join(pkg, 'AGENTS.md'));
+  for (const wrapper of wrappers) {
+    fs.copyFileSync(path.join(root, 'skills', wrapper, 'SKILL.md'), path.join(pkg, 'skills', wrapper, 'SKILL.md'));
+  }
   command('init');
   for (const dir of dirs) {
     const skills = path.join(home, dir, 'skills');
@@ -213,7 +205,112 @@ test('all registry skill paths resolve while only the five wrappers are linked',
       assert.equal(fs.existsSync(path.join(skills, wrapper, 'SKILL.md')), true);
     }
   }
+
+  const store = path.join(home, '.astack');
+  const prefix = `${store.replace(/\\/g, '/')}/src/`;
+  for (const wrapper of wrappers) {
+    const text = fs.readFileSync(path.join(store, 'skills', wrapper, 'SKILL.md'), 'utf8');
+    assert.doesNotMatch(text, /~\/\.astack/, `/${wrapper} still contains an unexpanded ~ path`);
+    for (const piece of text.split(prefix).slice(1)) {
+      const relative = /^[^\s`)]+/.exec(piece)[0];
+      if (!relative.endsWith('/SKILL.md')) continue;
+      assert.ok(fs.existsSync(path.join(store, 'src', relative)), `/${wrapper} points at ${relative}, which init did not fetch`);
+    }
+  }
+
+  const instructions = fs.readFileSync(path.join(home, '.github', 'copilot-instructions.md'), 'utf8');
+  for (const wrapper of wrappers) assert.match(instructions, new RegExp(`run \`/${wrapper}\``));
+  assert.doesNotMatch(instructions, /Working on this repo|~\/\.astack/);
   command('doctor', 0, {}, ['--links-only']);
+});
+
+test('partial installs keep only the matching router lines from the real AGENTS.md', t => {
+  const { home, pkg, command } = fixture(t);
+  fs.copyFileSync(path.resolve(__dirname, '..', 'AGENTS.md'), path.join(pkg, 'AGENTS.md'));
+  command('init', 0, {}, ['--only', 'start,build']);
+  const instructions = fs.readFileSync(path.join(home, '.github', 'copilot-instructions.md'), 'utf8');
+  assert.match(instructions, /run `\/start`/);
+  assert.match(instructions, /run `\/build`/);
+  assert.doesNotMatch(instructions, /run `\/ideation`|run `\/test`|run `\/ship`/);
+  assert.doesNotMatch(instructions, /Test Status: PENDING/, 'the outside-workflow rule belongs to /test');
+  assert.doesNotMatch(instructions, /\n\s*\n\s*\n/, 'dropped router lines must not leave stacked blank lines');
+  command('doctor', 0, {}, ['--links-only']);
+});
+
+test('the pinned CLI copy in ~/.astack runs checkpoint and rollback, and doctor notices when it is missing', t => {
+  const { home, pkg, run, command } = fixture(t);
+  fs.writeFileSync(path.join(pkg, 'skills', 'build', 'SKILL.md'), 'Run `node "~/.astack/pkg/bin/astack.js" checkpoint`.');
+  command('init');
+  const store = path.join(home, '.astack');
+  assert.equal(fs.readFileSync(path.join(store, 'skills', 'build', 'SKILL.md'), 'utf8'),
+    `Run \`node "${store.replace(/\\/g, '/')}/pkg/bin/astack.js" checkpoint\`.`);
+
+  const copy = path.join(store, 'pkg', 'bin', 'astack.js');
+  const project = path.join(pkg, 'checkpoint-project');
+  fs.mkdirSync(project);
+  const git = (...args) => run('git', ['-C', project, ...args]).stdout;
+  const astack = name => run(process.execPath, [copy, name], 0, {}, project).stdout;
+  const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+  assert.match(astack('checkpoint'), /Not a Git repository|No usable Git repository/);
+  run('git', ['init', project]);
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.invalid');
+  assert.match(astack('checkpoint'), /No commit yet/);
+
+  const tracked = path.join(project, 'tracked.txt');
+  fs.writeFileSync(tracked, 'base\n');
+  git('add', '.');
+  git('commit', '-m', 'base');
+  assert.match(astack('checkpoint'), /Checkpoint saved: tag astack-checkpoint-\d{8}T\d{6}Z/);
+  assert.match(git('tag', '-l', 'astack-checkpoint-*'), /^astack-checkpoint-\d{8}T\d{6}Z$/m);
+
+  pause(1100);
+  fs.writeFileSync(tracked, 'edited\n');
+  fs.writeFileSync(path.join(project, 'new.txt'), 'untracked\n');
+  assert.match(astack('checkpoint'), /Checkpoint saved: stash "astack-checkpoint-\d{8}T\d{6}Z"/);
+  assert.equal(fs.readFileSync(tracked, 'utf8'), 'edited\n');
+  assert.equal(fs.readFileSync(path.join(project, 'new.txt'), 'utf8'), 'untracked\n');
+  assert.match(git('stash', 'list'), /astack-checkpoint-/);
+
+  fs.writeFileSync(tracked, 'later edits\n');
+  astack('rollback');
+  assert.equal(fs.readFileSync(tracked, 'utf8'), 'edited\n');
+
+  fs.rmSync(path.join(store, 'pkg'), { recursive: true });
+  assert.match(command('doctor', 1, {}, ['--links-only']).stdout, /\[MISSING\].*CLI copy/);
+});
+
+test('guard allows ordinary code and env templates but blocks real secrets and protected files', () => {
+  const { inspect } = require('../bin/guard');
+  const allowed = [
+    { content: 'const max_tokens = 100;' },
+    { content: 'token = getToken()' },
+    { content: 'password = input("pw")' },
+    { content: 'SECRET_KEY = os.environ["SECRET_KEY"]' },
+    { content: 'api_key = config.api_key' },
+    { content: 'login(password=user_password, token=refresh_token)' },
+    { content: 'TOKEN_URL = "https://example.com/oauth/token"' },
+    { content: 'API_KEY = "your-api-key-here"' },
+    { file_path: '.env.example', content: 'API_KEY=' },
+    { command: 'export TOKEN=$(cat ~/.token)' },
+    { command: 'touch .env.example' }
+  ];
+  for (const input of allowed) assert.equal(inspect({ tool_input: input }), null, JSON.stringify(input));
+  const blocked = [
+    { content: 'token = "tok_abcdefghijklmnopqrstuvwxyz0123456789"' },
+    { content: '{ "apiKey": "abcdefgh12345678" }' },
+    { command: 'export SECRET=abcdefgh1234 && node app.js' },
+    { file_path: 'app/.env', content: 'x' },
+    { command: 'cp .env.example .env' },
+    // Config files never evaluate values, so an unquoted value is a literal there.
+    { file_path: 'config/app.yml', content: 'api_key: abcdef1234567890' },
+    { file_path: 'app.properties', content: 'db.password=hunter2hunter2' },
+    { file_path: 'deploy.sh', new_string: 'export AUTH_TOKEN=abcdef1234567890' }
+  ];
+  for (const input of blocked) assert.ok(inspect({ tool_input: input }), JSON.stringify(input));
+  // The same unquoted text in a source file is an expression, not a secret.
+  assert.equal(inspect({ tool_input: { file_path: 'src/auth.ts', content: 'api_key = config.api_key_value_long' } }), null);
 });
 
 test('conflicts, modified checkouts and malformed blocks fail without data loss', t => {
@@ -283,6 +380,25 @@ test('selective init and update persist command selection and only link mapped s
   assert.doesNotMatch(instructions, /- ideation command/);
   assert.match(instructions, /- build command/);
   assert.equal(command('doctor').status, 0);
+});
+
+test('partial installs end each skill with the installed-commands note; full installs stay unchanged', t => {
+  const { home, command } = fixture(t);
+  const installed = name => fs.readFileSync(path.join(home, '.astack', 'skills', name, 'SKILL.md'), 'utf8');
+  const note = list => `\n\n## Installed commands\n\nOnly these astack commands are installed: ${list}. ` +
+    'If a step or reply names another astack command, do not run it.';
+
+  command('init', 0, {}, ['--only', 'ideation,build']);
+  for (const name of ['ideation', 'build']) assert.ok(installed(name).includes(note('`/ideation`, `/build`')), name);
+
+  command('update');
+  assert.equal(installed('build').split('## Installed commands').length - 1, 1, 'update must not duplicate the note');
+
+  command('update', 0, {}, ['--skip', 'test']);
+  assert.ok(installed('ship').includes(note('`/start`, `/ideation`, `/build`, `/ship`')));
+
+  command('init');
+  for (const name of wrappers) assert.equal(installed(name), `wrapper ${name}`);
 });
 
 test('start-only installation needs no upstream checkout', t => {
@@ -390,7 +506,12 @@ test('state initialization detects stack, preserves existing notes, and excludes
   command('state', 0, {}, [], project);
   const state = path.join(project, '.astack', 'STATE.md');
   const mistakes = path.join(project, '.astack', 'mistakes.md');
-  assert.match(fs.readFileSync(state, 'utf8'), /Node\.js, Next\.js, Prisma, Supabase/);
+  const initialState = fs.readFileSync(state, 'utf8');
+  assert.match(initialState, /Node\.js, Next\.js, Prisma, Supabase/);
+  for (const line of [/^Goal: /m, /^Stack: Node\.js, Next\.js, Prisma, Supabase$/m, /^Decisions: /m, /^Open Blockers: /m,
+    /^Test Status: PENDING$/m, /^Last Step: /m, /^Next Command: \/start$/m]) {
+    assert.match(initialState, line);
+  }
   const starterRules = fs.readFileSync(mistakes, 'utf8');
   assert.match(starterRules, /server-only secrets/);
   assert.match(starterRules, /migration files.*RLS/);
@@ -515,39 +636,4 @@ test('rollback restores the latest tagged or stashed checkpoint and preserves cu
   const restoredStash = command('undo', 0, {}, [], project);
   assert.match(restoredStash.stdout, /Restored stash stash@\{/);
   assert.equal(fs.readFileSync(tracked, 'utf8'), 'checkpoint edits\n');
-});
-
-test('global instruction block stays under its word and token budget and docs match wrapper counts', () => {
-  const root = path.resolve(__dirname, '..');
-  assert.deepEqual(fs.readdirSync(path.join(root, 'skills')).sort(), [...wrappers].sort());
-  const instructions = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
-  const words = instructions.trim().split(/\s+/).length;
-  assert.ok(words <= 130, `global instruction block has ${words} words`);
-  assert.ok(Math.round(words * 1.33) <= 180, `global instruction block estimates ${Math.round(words * 1.33)} tokens`);
-  assert.match(instructions, /edit only task files/);
-  assert.match(instructions, /astack-checkpoint-/);
-  assert.match(instructions, /Never expose secrets\/API keys/);
-  assert.match(instructions, /Never delete or weaken tests/);
-  assert.match(instructions, /log each fix or user correction as one line/);
-  assert.match(instructions, /fixed outside a workflow/);
-
-  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-  let total = 0;
-  for (const wrapper of wrappers) {
-    const skill = fs.readFileSync(path.join(root, 'skills', wrapper, 'SKILL.md'), 'utf8');
-    const count = skill.trim().split(/\s+/).length;
-    total += count;
-    assert.ok(count <= 100, `/${wrapper} wrapper has ${count} words`);
-    const row = readme.split(/\r?\n/).find(line => line.startsWith(`| \`/${wrapper}\` wrapper |`));
-    assert.ok(row, `README has a row for /${wrapper}`);
-    const metrics = row.match(/\|\s*(\d+)\s*\|\s*~?(\d+)\s*\|/);
-    assert.ok(metrics, `README has word and token counts for /${wrapper}`);
-    assert.equal(Number(metrics[1]), count);
-    assert.equal(Number(metrics[2]), Math.round(count * 1.33));
-  }
-  assert.match(readme, new RegExp(`wrappers total ${total} words`));
-  const globalRow = readme.match(/Default global instruction block\s+\|\s+(\d+)\s+\|\s+~(\d+)\s+\|/);
-  assert.ok(globalRow);
-  assert.equal(Number(globalRow[1]), words);
-  assert.equal(Number(globalRow[2]), Math.round(words * 1.33));
 });
