@@ -27,7 +27,7 @@ Rules:
 
 The block above (between the markers) is installed into users' global AI instructions. Everything below is for people and AI agents who edit astack itself.
 
-astack is a zero-dependency Node.js CLI plus five short skill files. It links upstream skills by reference and never copies their code.
+astack is a zero-dependency Node.js CLI plus five skill files. It links upstream skills by reference and never copies their code.
 
 ## Map
 
@@ -35,10 +35,11 @@ astack is a zero-dependency Node.js CLI plus five short skill files. It links up
 | :--- | :--- |
 | `skills/<command>/SKILL.md` | The five wrappers. AI models read these as prompts. |
 | `AGENTS.md` | The marked block is copied into editors' global instructions. |
-| `registry.json` | Upstream repos, skill paths, and which command loads which skill. |
-| `bin/cli.js` | The installer and CLI: `init`, `update`, `doctor`, `check`, `state`, `checkpoint`, `rollback`, `guard`, `uninstall`. |
-| `bin/guard.js` | Optional hook that blocks secret writes and destructive commands. |
-| `tests/` | `node --test tests/wrappers.test.js` takes 1 second. `npm test` runs everything. All tests must pass before every commit. |
+| `registry.json` | Upstream repos, skill paths, which command loads which skill, and the `/ideation` step order under `pipelines`. |
+| `bin/cli.js` | The installer and CLI: `init`, `update`, `doctor`, `check`, `state`, `checkpoint`, `rollback`, `guard`, `uninstall`, plus the gate commands. |
+| `bin/flow.js` | The gates: `handoff` (the `/ideation` order and proofs), `task` (the `/build` Verify gate and scope check), and `log` (`.astack/decisions.tsv`). |
+| `bin/guard.js` | Optional hook that blocks secret writes and destructive commands. `task` also runs every `Verify:` command through it. |
+| `tests/` | `node --test tests/wrappers.test.js` takes 1 second. `node --test tests/flow.test.js` checks the gates. `npm test` runs everything. All tests must pass before every commit. |
 
 ## Rules for editing wrappers
 
@@ -46,7 +47,8 @@ AI models read the wrappers, so keep them simple.
 
 1. Every `~/.astack/src/...` path must be `<source>/<registry path>/SKILL.md` from `registry.json`. `npm test` checks this.
 2. A wrapper must read every skill listed under its own command in `registry.json`, and no others.
-3. Stay under the word budgets in `tests/wrappers.test.js`. Use short numbered steps, plain words, tables for conditions, and one fixed reply template.
+3. Keep the marked block under the word budget in `tests/wrappers.test.js`. Wrappers have no word limit. Use short numbered steps, plain words, tables for conditions, and one fixed reply template.
 4. State files use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold, bullets, or other markup there.
 5. If you change what a wrapper writes to `.astack/STATE.md` or `.astack/blueprint.md`, update the router lines in the block above.
 6. After every wrapper edit, run `node --test tests/wrappers.test.js`.
+7. Wrappers never tick a task, write a receipt, or edit `.astack/ideation/` by hand. They run `handoff`, `task`, and `log`. When you change a step, a proof, or a task field, change `bin/flow.js`, the `pipelines` in `registry.json`, and the wrapper together. `tests/wrappers.test.js` fails when they drift.

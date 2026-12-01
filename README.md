@@ -1,6 +1,6 @@
 # astack
 
-astack gives your AI coding agent five commands. `/start` detects the project and picks the next step, `/ideation` researches an idea and writes a blueprint, `/build` implements it, `/test` verifies it, and `/ship` delivers it. Each command is a short skill file that points at community skills by reference. astack never vendors upstream code, so upstream authors keep ownership.
+astack gives your AI coding agent five commands. `/start` detects the project and picks the next step, `/ideation` researches an idea and writes the design docs and a blueprint, `/build` implements it, `/test` verifies it, and `/ship` delivers it. Each command is a skill file that points at community skills by reference. astack never vendors upstream code, so upstream authors keep ownership.
 
 [![CI: Doctor](https://github.com/haknazar22/astack/actions/workflows/doctor.yml/badge.svg)](https://github.com/haknazar22/astack/actions/workflows/doctor.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -28,6 +28,9 @@ npx github:haknazar22/astack init
 
 # Install only the listed workflows and their upstream skills
 npx github:haknazar22/astack init --only ideation,build
+
+# Also install upstream skills as their own commands (/plan-ceo-review, /grill-me)
+npx github:haknazar22/astack init --with plan-ceo-review,grill-me
 
 # Install all workflows and optional Claude Code/Cursor guard hooks
 npx github:haknazar22/astack init --hooks
@@ -62,11 +65,18 @@ npx github:haknazar22/astack check
 # Check a command or JSON hook payload against guardrails
 npx github:haknazar22/astack guard "git reset --hard"
 
+# Gates the skills run (you rarely run these yourself)
+node ~/.astack/pkg/bin/astack.js handoff next          # /ideation: next step and what is done
+node ~/.astack/pkg/bin/astack.js task verify           # /build and /test: every checked task has a green run
+node ~/.astack/pkg/bin/astack.js log --start build     # decision log: one row per decision
+
 # Remove astack-owned links, instruction blocks, and ~/.astack
 npx github:haknazar22/astack uninstall
 ```
 
 `init` installs all five workflows by default. `--only` and `--skip` accept comma-separated workflow names and cannot be combined. astack sparse-clones only the upstream sources the selection needs, links only the selected command skills, and filters the marked instruction block to those commands. A partial install also ends each installed skill file with an "Installed commands" note, so the agent never runs a command you did not install. The selection is saved in `~/.astack/selection.json`; `update` and `doctor` reuse it unless `update` receives new selection flags. Modified upstream checkouts and unrelated skill paths are protected; `uninstall` also refuses to delete modified checkouts.
+
+`--with` takes any skill name from `registry.json` (run `npx github:haknazar22/astack --help` for the list) and links it into each editor's skill directory, so you can type `/plan-ceo-review` (`$plan-ceo-review` in Codex) directly. It combines with `--only` and `--skip`, for example `init --only start --with plan-ceo-review`. `update` keeps the saved skills unless it receives `--with`, which replaces them; `init` without `--with` clears them. If your own skill already uses that name, install stops with an error instead of overwriting it.
 
 `init` also copies the CLI to `~/.astack/pkg/` and writes absolute paths into the installed skill files. The skills run that pinned copy (`node ~/.astack/pkg/bin/astack.js state` or `checkpoint`), so they work offline and never fetch new code. The CLI copy and the paths refresh on `update`.
 
@@ -86,25 +96,34 @@ Example: a new, empty Git repository called `inventory-api`.
 
 ## The five workflows
 
-Only `/start`, `/ideation`, `/build`, `/test`, and `/ship` appear in the editor's skill list. Upstream skills stay under `~/.astack/src/`, and each command reads only the files whose condition matches.
+Only `/start`, `/ideation`, `/build`, `/test`, and `/ship` appear in the editor's skill list unless you add `--with`. Upstream skills stay under `~/.astack/src/`, and each command reads only the files whose condition matches.
 
-- `/start` detects the stack, runs `state`, and routes. In-flight work resumes at `/build`, `/test`, or `/ship`. One small fix gets a one-task blueprint and goes to `/build`. Everything else goes to `/ideation`.
-- `/ideation` runs gstack `office-hours` first. Pocock `grill-me` runs only for open questions, high risk, or an explicit challenge. Context7 `find-docs` grounds third-party APIs. gstack `autoplan`, or `plan-ceo-review` then `plan-eng-review`, owns scope and architecture. Superpowers `writing-plans` only slices the approved plan into tasks.
-- `/build` saves a checkpoint, then always follows pstack `poteto-mode`. It adds pstack `how`, `architect`, and `blast-radius` by code context, Superpowers TDD, debugging, and subagent skills by task or failure, Vercel `react-best-practices` for React and Next.js, and Impeccable for UI. These never override `poteto-mode`.
-- `/test` always uses pstack `create-verification-skill`. UI changes add `agent-browser`, gstack `qa`, and Impeccable `critique`. Performance changes add pstack `benchmark-checklist`. Failures become new blueprint tasks and return to `/build`.
-- `/ship` uses pstack `unslop` on docs and PR text, then gstack `careful` and `ship`. It asks for approval before any push.
+- `/start` detects the stack, runs `state`, and routes. In-flight work resumes at `/build`, `/test`, or `/ship`. One small fix gets a one-task blueprint and goes to `/build`. A request for a fast or automatic plan runs gstack `autoplan` here (the fast lane) and then goes to `/ideation`. Everything else goes to `/ideation`.
+- `/ideation` runs its skills one after another, and `astack handoff` checks proof between them. The order is gstack `office-hours` (design doc in `docs/designs/`), Pocock `grill-me` and `grilling` for open questions or high risk, gstack `plan-ceo-review` for a new product or a feature spanning several files, gstack `plan-eng-review` (report in `docs/reviews/`), Context7 `find-docs` for third-party APIs, and Superpowers `writing-plans` to slice the plan into tasks. A step counts as done only when its file exists and passes a check: an `APPROVED` design doc, a review report that ends in `NO UNRESOLVED DECISIONS` or lists what is unresolved, or a valid blueprint. Optional steps can be skipped only with a written reason.
+- `/build` saves a checkpoint, then follows pstack `poteto-mode` and `worker.md` as the lead: it designs, writes the failing check first, delegates the code to workers, reviews every diff, and proves each task with `astack task done`. TDD is a hard rule here, and it overrides pstack `tdd`, which is opt-in: the gate refuses to check off a task that has no recorded failing run. It reads the ideation documents listed in the blueprint's `Source docs`. The task's `Type:` picks the pstack playbook. All 24 pstack principles, plus `architect`, `how`, `why`, `blast-radius`, `tdd`, `arena`, `swarm`, `interrogate`, `figure-it-out`, `statechart`, `typescript-best-practices`, `benchmark-checklist`, `no-comments`, and `show-me-your-work`, load when their trigger matches. Vercel `react-best-practices`, Impeccable, and Context7 `find-docs` cover React, UI, and library docs. It never commits or opens a PR.
+- `/test` runs `astack task verify` first, then the test plan from the eng review, then every check the project has. UI changes add `agent-browser`, gstack `qa`, and Impeccable `critique`. Failures become new blueprint tasks and return to `/build`.
+- `/ship` updates the existing docs with gstack `document-release`, including files under `docs/`. It then runs pstack `technical-writing` and `unslop` on the changed lines, the commit message, and the PR text. It never bumps `VERSION`, never rewrites CHANGELOG entries, and reports missing pages instead of creating them. It offers deferred items for `TODOS.md`, writes the PR as pstack `worker.md` describes, and offers pstack `correct` when `mistakes.md` grows. Then gstack `careful` and `ship` run. It asks for approval before any push.
 
 gstack leads scope and architecture. pstack leads build, test, and ship execution. Everything else is a scoped helper that never replaces them.
 
 ## State files
 
-Commands hand work to each other through three files in `.astack/`. All are plain text, and Git ignores them.
+Skills do not call each other. Commands and steps hand work over through files, and small CLI gates check those files. All files in `.astack/` are plain text, and Git ignores them.
 
 | File | Holds | Written by |
 | :--- | :--- | :--- |
-| `STATE.md` | One `Key: value` per line, no markup | every command |
-| `blueprint.md` | Tasks as `- [ ]` (open) or `- [x]` (done) | `/ideation`; `/build` checks tasks off; `/test` adds fix tasks; `/ship` renames it to `blueprint.done.md` |
+| `STATE.md` | One `Key: value` per line, no markup | every command; `handoff finish` sets the next command |
+| `blueprint.md` | Tasks as `- [ ]` (open) or `- [x]` (done), each with `Files:`, `Type:`, and `Verify:`, plus a `Source docs` list | `/ideation`; `task done` checks tasks off; `/test` adds fix tasks; `/ship` renames it to `blueprint.done.md` |
+| `decisions.tsv` | One row per decision: time, phase, decision, why, evidence, result. Same format as pstack `show-me-your-work`. | `handoff`, `task`, and `astack log`; `/ship` renames it to `decisions.done.tsv` |
+| `ideation/` | `run.md` and one receipt per step, with the artifact's SHA-256 | `handoff` only |
 | `mistakes.md` | One-line rules learned from fixes | any command |
+
+The ideation documents live in the repo, so teammates and later steps read the same copy: `docs/designs/` for the office-hours design doc and `docs/reviews/` for review reports. `/ship` stages them but does not rewrite them.
+
+The gates:
+- `handoff start|next|done|skip|finish|verify` enforces the `/ideation` order. `done` runs the step's proof, `skip` needs `--reason`, and `finish` writes `Test Status: PENDING` and `Next Command: /build`. `/build` runs `verify` first. A missing artifact fails it. A changed one only warns, because people edit docs.
+- `task red|done|verify` runs a task's `Verify:` command through the guard. TDD is a hard rule: `red` must record a failing run before the change, and `done` refuses without it. A pass, a timeout, or a missing command is not a red. A `refactor` task uses `red --pin` instead, because it must pass before and after. `done` then checks the box only on exit `0`. `verify` fails when a checked task has no failing run before its green run, or when a file changed outside every task's `Files:`.
+- The gates prove that a file exists and has the right shape. They cannot prove the model did the work honestly.
 
 `STATE.md` fields: `Goal`, `Stack`, `Decisions`, `Open Blockers`, `Test Status` (`PENDING`, `PASS`, or `FAIL`), `Last Step`, and `Next Command`.
 
@@ -147,12 +166,12 @@ The CLI also links `~/.github/skills` for compatibility. It writes the marked in
 
 ## Built for small models
 
-The prompts astack owns are short and literal on purpose, so smaller models can follow them.
+The prompts astack owns are literal on purpose, so smaller models can follow them.
 
-- Each skill file is under 550 words. The global instruction block is under 220 words. `npm test` enforces both.
+- The global instruction block is under 220 words, and `npm test` enforces it. Skill files have no word limit.
 - Every skill uses the same layout: goal, numbered steps, tables for conditional loads, and a fixed reply template.
-- Every upstream path is exact and absolute after install. `npm test` checks each one against `registry.json`.
-- Deterministic work (`state`, `checkpoint`) runs as a CLI command, so the model never has to invent timestamps or edit `.git/info/exclude` by hand.
+- Every upstream path is exact and absolute after install. `npm test` checks each one against `registry.json`, and checks that every gate command a skill runs exists.
+- Deterministic work (`state`, `checkpoint`, `handoff`, `task`, `log`) runs as a CLI command, so the model never has to invent timestamps, edit `.git/info/exclude`, or tick its own checkbox.
 - State lives in plain files, so a fresh chat after `/clear` loses nothing.
 
 ## Lifecycle

@@ -100,8 +100,21 @@ function normalizeCommands(commands) {
   return wrappers.filter(command => selected.has(command));
 }
 
+// Standalone skills are upstream skills linked as their own editor commands, on top of the workflows.
+function upstreamSkillNames() {
+  return Object.values(registry.sources).flatMap(source => Object.keys(source.skills));
+}
+
+function normalizeSkills(skills = []) {
+  if (!Array.isArray(skills)) throw new Error('Select skills as a list');
+  const known = upstreamSkillNames();
+  const invalid = skills.filter(skill => !known.includes(skill));
+  if (invalid.length) throw new Error(`Unknown skill(s): ${invalid.join(', ')}. Choose from: ${known.join(', ')}`);
+  return [...new Set(skills)];
+}
+
 function readSelection() {
-  if (!exists(selectionFile)) return [...wrappers];
+  if (!exists(selectionFile)) return { commands: [...wrappers], skills: [] };
   if (fs.lstatSync(selectionFile).isSymbolicLink()) {
     throw new Error(`Refusing to use symlinked command selection: ${selectionFile}`);
   }
@@ -109,14 +122,14 @@ function readSelection() {
   if (!selection || typeof selection !== 'object' || Array.isArray(selection)) {
     throw new Error(`Invalid command selection: ${selectionFile}`);
   }
-  return normalizeCommands(selection.commands);
+  return { commands: normalizeCommands(selection.commands), skills: normalizeSkills(selection.skills) };
 }
 
-function writeSelection(commands) {
+function writeSelection(selection) {
   if (exists(selectionFile) && fs.lstatSync(selectionFile).isSymbolicLink()) {
     throw new Error(`Refusing to overwrite symlinked command selection: ${selectionFile}`);
   }
-  fs.writeFileSync(selectionFile, JSON.stringify({ commands }, null, 2) + '\n');
+  fs.writeFileSync(selectionFile, JSON.stringify(selection, null, 2) + '\n');
 }
 
 function checkClean(dir) {
@@ -125,8 +138,8 @@ function checkClean(dir) {
   }
 }
 
-function selectedSourceSkills(commands) {
-  const selected = new Set();
+function selectedSourceSkills(commands, extra = []) {
+  const selected = new Set(extra.map(safeName));
   for (const command of commands) {
     const skills = registry.commandSkills[command];
     if (!Array.isArray(skills)) throw new Error(`Missing commandSkills entry for: ${command}`);
@@ -202,9 +215,9 @@ function syncSource(name, source, skillNames) {
   git(['-C', dir, 'reset', '--hard', 'FETCH_HEAD']);
 }
 
-function resolvedSkills(commands) {
+function resolvedSkills(commands, extra = []) {
   const skills = new Map();
-  const sourceSkills = selectedSourceSkills(commands);
+  const sourceSkills = selectedSourceSkills(commands, extra);
   for (const name of registry.precedence) {
     const selected = sourceSkills.get(name);
     if (!selected) continue;
@@ -213,10 +226,10 @@ function resolvedSkills(commands) {
     for (const skill of selected) {
       const candidates = source.skills[skill];
       safeName(skill);
-      if (!candidates.map(candidate => path.join(dir, candidate))
-        .some(candidate => fs.existsSync(path.join(candidate, 'SKILL.md')))) {
-        throw new Error(`Missing ${name}/${skill}; tried: ${candidates.join(', ')}`);
-      }
+      const found = candidates.map(candidate => path.join(dir, candidate))
+        .find(candidate => fs.existsSync(path.join(candidate, 'SKILL.md')));
+      if (!found) throw new Error(`Missing ${name}/${skill}; tried: ${candidates.join(', ')}`);
+      if (extra.includes(skill)) skills.set(skill, found);
     }
   }
   for (const wrapper of commands) skills.set(wrapper, path.join(store, 'skills', wrapper));
@@ -433,7 +446,7 @@ function installPackageCopy() {
   }
 }
 
-function install(commands, { hooks: enableHooks = false } = {}) {
+function install(commands, { hooks: enableHooks = false, skills: extra = [] } = {}) {
   for (const dir of [store, path.join(store, 'src'), path.join(store, 'skills'), path.join(store, 'pkg')]) {
     if (exists(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`Refusing to use symlinked store path: ${dir}`);
   }
@@ -441,13 +454,13 @@ function install(commands, { hooks: enableHooks = false } = {}) {
     throw new Error(`Refusing to use symlinked command selection: ${selectionFile}`);
   }
   const oldNames = previousNames();
-  const sourceSkills = selectedSourceSkills(commands);
+  const sourceSkills = selectedSourceSkills(commands, extra);
   fs.mkdirSync(store, { recursive: true });
   for (const name of registry.precedence) {
     const selected = sourceSkills.get(name);
     if (selected) syncSource(name, registry.sources[name], selected);
   }
-  const skills = resolvedSkills(commands);
+  const skills = resolvedSkills(commands, extra);
   const block = instructionBlock(commands);
   const changes = instructions(block);
   for (const dir of skillDirs) {
@@ -486,7 +499,7 @@ function install(commands, { hooks: enableHooks = false } = {}) {
   }
   fs.writeFileSync(manifestFile, JSON.stringify([...skills.keys()], null, 2) + '\n');
   writeInstructions(changes);
-  writeSelection(commands);
+  writeSelection({ commands, skills: extra });
   const projectClaude = exists(path.resolve(process.cwd(), '.claude'));
   const projectCursor = exists(path.resolve(process.cwd(), '.cursor'));
   if (enableHooks || projectClaude || projectCursor) {
@@ -495,14 +508,15 @@ function install(commands, { hooks: enableHooks = false } = {}) {
       cursor: enableHooks || projectCursor
     });
   }
-  doctor({ commands, includePrerequisites: false, detailed: false });
+  doctor({ selection: { commands, skills: extra }, includePrerequisites: false, detailed: false });
   recordSyncState();
 }
 
-function doctor({ commands = readSelection(), includePrerequisites = true, detailed = true } = {}) {
-  commands = normalizeCommands(commands);
-  const sourceSkills = selectedSourceSkills(commands);
-  const skills = resolvedSkills(commands);
+function doctor({ selection = readSelection(), includePrerequisites = true, detailed = true } = {}) {
+  const commands = normalizeCommands(selection.commands);
+  const extra = normalizeSkills(selection.skills);
+  const sourceSkills = selectedSourceSkills(commands, extra);
+  const skills = resolvedSkills(commands, extra);
   const diagnostics = [];
   const managedNames = new Set([
     ...wrappers,
@@ -827,12 +841,12 @@ function runGuard(args) {
   console.log('Guard: no violations found.');
 }
 
-function parseCommandList(value, option) {
+function parseList(value, option, label, normalize) {
   const names = value.split(',').map(name => name.trim());
   if (!value.trim() || names.some(name => !name)) {
-    throw new Error(`${option} requires a comma-separated list of workflow commands`);
+    throw new Error(`${option} requires a comma-separated list of ${label}`);
   }
-  return normalizeCommands(names);
+  return normalize(names);
 }
 
 function parseSelectionArgs(args) {
@@ -859,10 +873,10 @@ function parseSelectionArgs(args) {
 
     if (option === '--only') {
       if (only) throw new Error('--only may be specified once');
-      only = parseCommandList(value, option);
+      only = parseList(value, option, 'workflow commands', normalizeCommands);
     } else {
       if (skip) throw new Error('--skip may be specified once');
-      skip = parseCommandList(value, option);
+      skip = parseList(value, option, 'workflow commands', normalizeCommands);
     }
   }
   if (only && skip) throw new Error('Use either --only or --skip, not both');
@@ -877,32 +891,44 @@ function parseSelectionArgs(args) {
 
 function parseInstallArgs(args) {
   let hooks = false;
+  let skills = null;
   const selectionArgs = [];
-  for (const argument of args) {
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
     if (argument === '--hooks') {
       if (hooks) throw new Error('--hooks may be specified once');
       hooks = true;
+    } else if (argument === '--with' || argument.startsWith('--with=')) {
+      if (skills) throw new Error('--with may be specified once');
+      const value = argument === '--with' ? args[index += 1] : argument.slice('--with='.length);
+      if (!value || value.startsWith('--')) throw new Error('--with requires a comma-separated list of skills');
+      skills = parseList(value, '--with', 'skills', normalizeSkills);
     } else {
       selectionArgs.push(argument);
     }
   }
-  return { commands: parseSelectionArgs(selectionArgs), hooks };
+  return { commands: parseSelectionArgs(selectionArgs), skills, hooks };
 }
 
 function helpText() {
   return [
-    'Usage: astack [init] [--only <commands> | --skip <commands>] [--hooks]',
-    '       astack update [--only <commands> | --skip <commands>] [--hooks]',
+    'Usage: astack [init] [--only <commands> | --skip <commands>] [--with <skills>] [--hooks]',
+    '       astack update [--only <commands> | --skip <commands>] [--with <skills>] [--hooks]',
     '       astack doctor [--links-only]',
     '       astack check',
     '       astack state',
     '       astack checkpoint',
     '       astack guard [command]',
+    '       astack handoff <start [--mode fast]|next|done <skill> --artifact <path>|skip <skill> --reason <text>|finish|verify>',
+    '       astack task <red N|done N|verify>',
+    '       astack log <phase> <decision> <why> <evidence> <result> | astack log --start <command>',
     '       astack rollback | undo',
     '       astack uninstall',
     '',
     `Workflow commands: ${wrappers.join(', ')}`,
+    `Skills for --with: ${upstreamSkillNames().join(', ')}`,
     'Selection applies to init/update; update and doctor reuse ~/.astack/selection.json by default.',
+    '--with also installs the listed upstream skills as their own commands, such as /plan-ceo-review.',
     'init --hooks installs optional Claude Code and Cursor guard hooks.'
   ].join('\n');
 }
@@ -914,18 +940,19 @@ function main() {
     return;
   }
 
-  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'checkpoint', 'guard', 'rollback', 'undo', 'uninstall']);
+  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'checkpoint', 'guard', 'rollback', 'undo', 'uninstall', 'handoff', 'task', 'log']);
   let command = 'init';
   if (args.length && commands.has(args[0])) {
     command = args.shift();
   } else if (args.length && !args[0].startsWith('-')) {
-    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, checkpoint, guard, rollback, or uninstall.`);
+    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, checkpoint, guard, handoff, task, log, rollback, or uninstall.`);
   }
 
   if (command === 'init' || command === 'update') {
     const parsed = parseInstallArgs(args);
-    const selected = parsed.commands || (command === 'update' ? readSelection() : [...wrappers]);
-    install(selected, { hooks: parsed.hooks });
+    // Read the saved selection only when a flag is missing, so a bad selection.json can still be replaced.
+    const saved = () => (command === 'update' ? readSelection() : { commands: [...wrappers], skills: [] });
+    install(parsed.commands || saved().commands, { hooks: parsed.hooks, skills: parsed.skills || saved().skills });
   } else if (command === 'doctor') {
     const linksOnly = args.length === 1 && args[0] === '--links-only';
     if (args.length && !linksOnly) throw new Error('Unexpected argument for doctor');
@@ -951,6 +978,11 @@ function main() {
   } else if (command === 'rollback' || command === 'undo') {
     if (args.length) throw new Error('Unexpected arguments');
     rollback();
+  } else if (command === 'handoff' || command === 'task' || command === 'log') {
+    // Loaded only here so the install and doctor commands never depend on it.
+    const result = require('./flow').run(command, args, { projectDir: process.cwd(), registry });
+    for (const line of result.lines) console.log(line);
+    if (!result.ok) process.exitCode = 1;
   } else if (command === 'uninstall') {
     if (args.length) throw new Error('Unexpected arguments');
     uninstall();

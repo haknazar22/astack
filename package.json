@@ -30,6 +30,6 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "test": "node --test tests/wrappers.test.js tests/cli.test.js tests/update-check.test.js"
+    "test": "node --test tests/wrappers.test.js tests/flow.test.js tests/cli.test.js tests/update-check.test.js"
   }
 }

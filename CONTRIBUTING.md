@@ -24,13 +24,14 @@ The wrappers in `skills/` are prompts. Small models read them, so keep them lite
 - **Tables for routing:** say whether to read every matching row or only the first one.
 - **No shell dialects:** do not use bash-only syntax such as `$(date)`. Windows agents run PowerShell. Move deterministic work into a CLI command, as `state` and `checkpoint` do.
 - **State files:** use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold or bullets.
-- **Size:** stay under the word budgets in `tests/wrappers.test.js`.
+- **Size:** wrappers have no word limit. Keep the marked block in `AGENTS.md` under the word budget in `tests/wrappers.test.js`.
 - **Flow changes:** if a wrapper writes new values to `STATE.md` or the blueprint, update the router lines in the marked block of `AGENTS.md`, and check that no command can reach a dead end.
+- **Gates:** a wrapper never ticks a task or writes a receipt itself. It runs `handoff`, `task`, or `log` from `bin/flow.js`. If you add a step, change `pipelines` in `registry.json`, the step table in the wrapper, and the proof in `bin/flow.js` together.
 
 ## Checks
 
 ```sh
-# About one second: wrapper layout, paths, budgets, router, docs
+# About one second: wrapper layout, paths, block budget, router, docs
 node --test tests/wrappers.test.js
 
 # Everything, about two minutes

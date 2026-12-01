@@ -2,11 +2,40 @@
   "version": "1.0.0",
   "precedence": ["gstack", "pstack", "pocock", "context7", "superpowers", "vercel-agent-skills", "impeccable", "agent-browser"],
   "commandSkills": {
-    "start": [],
-    "ideation": ["office-hours", "grill-me", "find-docs", "plan-ceo-review", "plan-eng-review", "autoplan", "writing-plans"],
-    "build": ["poteto-mode", "architect", "how", "blast-radius", "systematic-debugging", "test-driven-development", "subagent-driven-development", "react-best-practices", "impeccable", "find-docs"],
+    "start": ["autoplan"],
+    "ideation": ["office-hours", "grill-me", "find-docs", "plan-ceo-review", "plan-eng-review", "writing-plans"],
+    "build": [
+      "poteto-mode", "architect", "how", "why", "blast-radius", "tdd", "swarm", "arena", "interrogate", "figure-it-out",
+      "no-comments", "show-me-your-work", "typescript-best-practices", "statechart", "benchmark-checklist", "unslop", "technical-writing",
+      "principle-attack-the-premise", "principle-boundary-discipline", "principle-build-the-lever", "principle-encode-lessons-in-structure",
+      "principle-exhaust-the-design-space", "principle-experience-first", "principle-explain-the-number", "principle-fix-root-causes",
+      "principle-foundational-thinking", "principle-guard-the-context-window", "principle-laziness-protocol",
+      "principle-make-operations-idempotent", "principle-migrate-callers-then-delete-legacy-apis", "principle-minimize-reader-load",
+      "principle-model-the-domain", "principle-never-block-on-the-human", "principle-outcome-oriented-execution", "principle-prove-it-works",
+      "principle-redesign-from-first-principles", "principle-separate-before-serializing-shared-state", "principle-sequence-verifiable-units",
+      "principle-subtract-before-you-add", "principle-test-behavior-not-implementation", "principle-type-system-discipline",
+      "react-best-practices", "impeccable", "find-docs"
+    ],
     "test": ["create-verification-skill", "systematic-debugging", "benchmark-checklist", "agent-browser", "qa", "critique"],
-    "ship": ["unslop", "careful", "gstack-ship"]
+    "ship": ["document-release", "technical-writing", "unslop", "correct", "poteto-mode", "careful", "gstack-ship"]
+  },
+  "pipelines": {
+    "ideation": {
+      "normal": [
+        { "skill": "office-hours", "proof": "design-doc" },
+        { "skill": "grill-me", "optional": true, "proof": "notes", "key": "Decision" },
+        { "skill": "plan-ceo-review", "optional": true, "proof": "review-report" },
+        { "skill": "plan-eng-review", "proof": "review-report" },
+        { "skill": "find-docs", "optional": true, "proof": "notes", "key": "Library" },
+        { "skill": "writing-plans", "proof": "blueprint" }
+      ],
+      "fast": [
+        { "skill": "autoplan", "proof": "review-report" },
+        { "skill": "grill-me", "optional": true, "proof": "notes", "key": "Decision" },
+        { "skill": "find-docs", "optional": true, "proof": "notes", "key": "Library" },
+        { "skill": "writing-plans", "proof": "blueprint" }
+      ]
+    }
   },
   "sources": {
     "gstack": {
@@ -60,6 +89,7 @@
         "autoplan": ["autoplan"],
         "qa": ["qa"],
         "careful": ["careful"],
+        "document-release": ["document-release"],
         "gstack-ship": ["ship", "gstack-ship"]
       }
     },
@@ -67,7 +97,7 @@
       "repo": "https://github.com/mattpocock/skills.git",
       "prerequisites": [],
       "skills": {
-        "grill-me": ["skills/productivity/grill-me"]
+        "grill-me": ["skills/productivity/grill-me", "skills/productivity/grilling"]
       }
     },
     "pstack": {
@@ -80,7 +110,43 @@
         "blast-radius": ["skills/blast-radius"],
         "create-verification-skill": ["skills/create-verification-skill"],
         "benchmark-checklist": ["skills/benchmark-checklist"],
-        "unslop": ["skills/unslop"]
+        "unslop": ["skills/unslop"],
+        "technical-writing": ["skills/technical-writing"],
+        "why": ["skills/why"],
+        "tdd": ["skills/tdd"],
+        "swarm": ["skills/swarm"],
+        "arena": ["skills/arena"],
+        "interrogate": ["skills/interrogate"],
+        "figure-it-out": ["skills/figure-it-out"],
+        "no-comments": ["skills/no-comments"],
+        "show-me-your-work": ["skills/show-me-your-work"],
+        "typescript-best-practices": ["skills/typescript-best-practices"],
+        "statechart": ["skills/statechart"],
+        "correct": ["skills/correct"],
+        "principle-attack-the-premise": ["skills/principle-attack-the-premise"],
+        "principle-boundary-discipline": ["skills/principle-boundary-discipline"],
+        "principle-build-the-lever": ["skills/principle-build-the-lever"],
+        "principle-encode-lessons-in-structure": ["skills/principle-encode-lessons-in-structure"],
+        "principle-exhaust-the-design-space": ["skills/principle-exhaust-the-design-space"],
+        "principle-experience-first": ["skills/principle-experience-first"],
+        "principle-explain-the-number": ["skills/principle-explain-the-number"],
+        "principle-fix-root-causes": ["skills/principle-fix-root-causes"],
+        "principle-foundational-thinking": ["skills/principle-foundational-thinking"],
+        "principle-guard-the-context-window": ["skills/principle-guard-the-context-window"],
+        "principle-laziness-protocol": ["skills/principle-laziness-protocol"],
+        "principle-make-operations-idempotent": ["skills/principle-make-operations-idempotent"],
+        "principle-migrate-callers-then-delete-legacy-apis": ["skills/principle-migrate-callers-then-delete-legacy-apis"],
+        "principle-minimize-reader-load": ["skills/principle-minimize-reader-load"],
+        "principle-model-the-domain": ["skills/principle-model-the-domain"],
+        "principle-never-block-on-the-human": ["skills/principle-never-block-on-the-human"],
+        "principle-outcome-oriented-execution": ["skills/principle-outcome-oriented-execution"],
+        "principle-prove-it-works": ["skills/principle-prove-it-works"],
+        "principle-redesign-from-first-principles": ["skills/principle-redesign-from-first-principles"],
+        "principle-separate-before-serializing-shared-state": ["skills/principle-separate-before-serializing-shared-state"],
+        "principle-sequence-verifiable-units": ["skills/principle-sequence-verifiable-units"],
+        "principle-subtract-before-you-add": ["skills/principle-subtract-before-you-add"],
+        "principle-test-behavior-not-implementation": ["skills/principle-test-behavior-not-implementation"],
+        "principle-type-system-discipline": ["skills/principle-type-system-discipline"]
       }
     },
     "context7": {

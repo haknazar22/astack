@@ -27,21 +27,38 @@ test('registry maps every workflow to registered upstream skills', () => {
 
 test('workflows route only the requested background skills', () => {
   const registry = require('../registry.json');
-  assert.deepEqual(registry.commandSkills.start, []);
+  assert.deepEqual(registry.commandSkills.start, ['autoplan']);
   assert.deepEqual(registry.commandSkills.ideation,
-    ['office-hours', 'grill-me', 'find-docs', 'plan-ceo-review', 'plan-eng-review', 'autoplan', 'writing-plans']);
-  assert.deepEqual(registry.commandSkills.build,
-    ['poteto-mode', 'architect', 'how', 'blast-radius', 'systematic-debugging', 'test-driven-development',
-      'subagent-driven-development', 'react-best-practices', 'impeccable', 'find-docs']);
+    ['office-hours', 'grill-me', 'find-docs', 'plan-ceo-review', 'plan-eng-review', 'writing-plans']);
+
+  const pstack = registry.sources.pstack.skills;
+  const build = registry.commandSkills.build;
+  const principles = Object.keys(pstack).filter(name => name.startsWith('principle-'));
+  assert.equal(principles.length, 24, 'poteto-mode names 24 principles');
+  for (const name of principles) {
+    assert.ok(build.includes(name), `/build must route ${name}`);
+    assert.deepEqual(pstack[name], [`skills/${name}`]);
+  }
+  for (const name of ['poteto-mode', 'architect', 'how', 'why', 'blast-radius', 'tdd', 'swarm', 'arena', 'interrogate', 'figure-it-out',
+    'no-comments', 'show-me-your-work', 'typescript-best-practices', 'statechart', 'benchmark-checklist', 'unslop', 'technical-writing']) {
+    assert.ok(build.includes(name) && name in pstack, `/build must route the pstack skill ${name}`);
+  }
+  for (const name of ['react-best-practices', 'impeccable', 'find-docs']) assert.ok(build.includes(name), name);
+  // pstack rules win in /build, so the superpowers skills that overlap them stay out of its list.
+  for (const name of ['test-driven-development', 'subagent-driven-development', 'systematic-debugging']) {
+    assert.ok(!build.includes(name), `/build must not route ${name}`);
+  }
+
   assert.deepEqual(registry.commandSkills.test,
     ['create-verification-skill', 'systematic-debugging', 'benchmark-checklist', 'agent-browser', 'qa', 'critique']);
-  assert.deepEqual(registry.commandSkills.ship, ['unslop', 'careful', 'gstack-ship']);
-  assert.equal(registry.sources.pstack.skills['poteto-mode'][0], 'skills/poteto-mode');
-  assert.deepEqual(registry.sources.pocock.skills['grill-me'], ['skills/productivity/grill-me']);
+  assert.deepEqual(registry.commandSkills.ship,
+    ['document-release', 'technical-writing', 'unslop', 'correct', 'poteto-mode', 'careful', 'gstack-ship']);
+  assert.deepEqual(registry.sources.gstack.skills['document-release'], ['document-release']);
+  assert.deepEqual(pstack['technical-writing'], ['skills/technical-writing']);
+  assert.equal(pstack['poteto-mode'][0], 'skills/poteto-mode');
+  assert.deepEqual(registry.sources.pocock.skills['grill-me'], ['skills/productivity/grill-me', 'skills/productivity/grilling']);
   assert.deepEqual(registry.sources.context7.skills['find-docs'], ['skills/find-docs']);
   assert.deepEqual(registry.sources.superpowers.skills['writing-plans'], ['skills/writing-plans']);
-  assert.deepEqual(registry.sources.superpowers.skills['test-driven-development'], ['skills/test-driven-development']);
-  assert.deepEqual(registry.sources.superpowers.skills['subagent-driven-development'], ['skills/subagent-driven-development']);
   assert.deepEqual(registry.sources['vercel-agent-skills'].skills['react-best-practices'],
     ['skills/react-best-practices']);
   assert.deepEqual(registry.sources.impeccable.skills.critique,
@@ -382,6 +399,36 @@ test('selective init and update persist command selection and only link mapped s
   assert.equal(command('doctor').status, 0);
 });
 
+test('--with installs any registered skill as its own command and persists across update', t => {
+  const { home, command } = fixture(t);
+  const selectionFile = path.join(home, '.astack', 'selection.json');
+  const linked = name => dirs.map(dir => fs.existsSync(path.join(home, dir, 'skills', name, 'SKILL.md')));
+  const all = value => Array(dirs.length).fill(value);
+
+  command('init', 0, {}, ['--only', 'start', '--with', 'old']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')), { commands: ['start'], skills: ['old'] });
+  assert.deepEqual(linked('old'), all(true));
+  assert.deepEqual(linked('shared'), all(false));
+  command('doctor');
+
+  command('update');
+  assert.deepEqual(linked('old'), all(true), 'update without --with keeps the saved skills');
+
+  command('update', 0, {}, ['--with=shared']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).skills, ['shared']);
+  assert.deepEqual(linked('shared'), all(true));
+  assert.deepEqual(linked('old'), all(false), 'update --with replaces the saved skills');
+  command('doctor');
+
+  command('init');
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).skills, []);
+  assert.deepEqual(linked('shared'), all(false));
+
+  assert.match(command('init', 1, {}, ['--with', 'nope']).stderr, /Unknown skill\(s\): nope/);
+  assert.match(command('init', 1, {}, ['--with']).stderr, /--with requires/);
+  assert.match(command('init', 1, {}, ['--with', 'old', '--with', 'shared']).stderr, /--with may be specified once/);
+});
+
 test('partial installs end each skill with the installed-commands note; full installs stay unchanged', t => {
   const { home, command } = fixture(t);
   const installed = name => fs.readFileSync(path.join(home, '.astack', 'skills', name, 'SKILL.md'), 'utf8');
@@ -415,6 +462,7 @@ test('selection flags reject invalid workflows and help documents supported opti
   const cliPath = path.join(pkg, 'bin', 'cli.js');
   const help = run(process.execPath, [cliPath, '--help']);
   assert.match(help.stdout, /--only <commands> \| --skip <commands>/);
+  assert.match(help.stdout, /--with <skills>/);
   assert.match(help.stdout, /~\/\.astack\/selection\.json/);
 
   assert.match(run(process.execPath, [cliPath, 'init', '--only'], 1).stderr, /--only requires/);
