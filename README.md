@@ -53,6 +53,89 @@ It follows pstack `poteto-mode` (the agent acts as lead, workers write code). Ot
 5. Writes the PR text, shows you the exact change, and **asks once**. Your approval covers only what you saw. Edit anything afterward and it is void.
 6. Only then commits and pushes the feature branch, and opens the PR. No force-push, no tags.
 
+## Which skills run when
+
+Each command reads upstream skills in a fixed order. "Always" means every run. "When" means only when the situation matches. The agent decides when a trigger matches, so a skipped lens is the model's call, not something astack enforces. The exception is a few checks the CLI adds itself (marked **CLI-enforced**).
+
+### `/plan`
+
+| Skill (source) | When | What it produces |
+| :--- | :--- | :--- |
+| `autoplan` (gstack) | **fast** lane only | plan and review report in `docs/reviews/` |
+| `office-hours` (gstack) | **full** lane, always | design doc in `docs/designs/` with `Status: APPROVED` |
+| `grill-me` + `grilling` (pocock) | open blockers, high risk, or you ask to be challenged | settled `Decision:` lines in `.astack/ideation/notes-grill-me.md` |
+| `plan-ceo-review` (gstack) | a new product, or a feature that spans several files | scope review in `docs/reviews/` |
+| `plan-eng-review` (gstack) | **full** lane, always | architecture and test-plan review in `docs/reviews/` |
+| `find-docs` (context7) | the plan uses a third-party library, SDK, or API | library versions and signatures in `.astack/ideation/notes-find-docs.md` |
+| `writing-plans` (superpowers) | always, last step | `.astack/blueprint.md` |
+
+The **fix** lane skips all of these and writes a one-task blueprint. **CLI-enforced:** `handoff` blocks each step until the previous step's file exists and passes its check.
+
+### `/build`
+
+**Always read**
+
+| Skill (source) | Used for |
+| :--- | :--- |
+| `poteto-mode` + `worker.md` (pstack) | the lead and worker roles: the agent designs and reviews, workers write code |
+| `poteto-mode` playbook for the task `Type:` | `feature`, `fix`, `refactor`, `perf`, or `ui` each get their own playbook |
+| `tdd` (pstack) | the test-first cadence only. astack's rule is stricter: a task needs a recorded failing run |
+| `show-me-your-work` (pstack) | the decision log |
+| principles `laziness-protocol`, `prove-it-works`, `test-behavior-not-implementation` (pstack) | smallest change, real proof, and tests that check behavior, not internals |
+
+**Read only when the situation matches (the lens table)**
+
+| When | Skills |
+| :--- | :--- |
+| unfamiliar code, history, 2+ files, a shared helper or schema, or a contested design | `how`, `why`, `architect`, `blast-radius`, `interrogate` (pstack) |
+| several valid shapes, parallel work, 8+ tasks, or concurrency and state invariants | `arena`, `swarm`, `figure-it-out`, `statechart` (pstack; `statechart` needs TLC or Lean 4) |
+| `.ts`, `.tsx`, React, or Next.js | `typescript-best-practices` (pstack), `react-best-practices` (vercel) |
+| UI, CSS, routes or front end, or an API, CLI, job, worker, or webhook | `impeccable` + `critique` (impeccable), `agent-browser` (vercel), `qa-only` (gstack) |
+| a library gives errors, or a hot path, query, or bundle size changes | `find-docs` (context7), `benchmark-checklist` (pstack) |
+| no `verify-*` skill in the repo (it asks you first), an explanation is wanted, or 5+ files changed | `create-verification-skill` (pstack), `visual-explainer`, `humanizer` (prose only, never identifiers) |
+
+Any of the other 21 pstack principles (boundary discipline, subtract before you add, and so on) is read only when its trigger fires. The trigger for each is in the `principles` map in `registry.json`.
+
+**Verification pass (end of `/build`, or `/test`)**
+
+| Skill (source) | Used for |
+| :--- | :--- |
+| `no-comments`, `technical-writing`, `unslop` (pstack) | the diff and any prose you wrote |
+| your project's own test, lint, type, and build scripts | **CLI-enforced:** the CLI runs each one and records the result |
+| `agent-browser` (vercel) | **CLI-enforced:** when a changed file is `.html`, `.css`, `.scss`, `.jsx`, `.tsx`, `.vue`, or `.svelte`, the check `ui:browser` is required and blocks `PASS` until proven |
+| `qa-only` (gstack) | **CLI-enforced:** the same UI change also requires `ui:qa`. It reports bugs and never fixes them |
+| test-tamper scan | **CLI-enforced:** fails on deleted, skipped, or weakened tests |
+
+`/build` never uses gstack `qa`, because that skill fixes bugs and commits, and only `/ship` may commit.
+
+### `/ship`
+
+| Skill (source) | When | Used for |
+| :--- | :--- | :--- |
+| `document-release` (gstack) | always | update existing docs the change made stale |
+| `technical-writing`, `unslop` (pstack) | always | the lines you changed in docs and the PR text |
+| `careful` (gstack) | always | the staged-file audit for secrets, real `.env` files, and new `TODO` or `FIXME` |
+| `correct` (pstack) | `.astack/mistakes.md` has more than 15 lines | turn repeated mistakes into types, lint rules, or tests |
+| `worker.md` (pstack) | always | the fixed PR format: `type(scope): subject` and six headings, up to 40 lines |
+| `ship` (gstack) | after you approve | the platform steps to open the PR on GitHub, GitLab, or Azure DevOps |
+
+### `/test`
+
+An alias. It reads no skills of its own. It runs the **verification pass** above and nothing else.
+
+### Quick lookup
+
+| I want to… | Use |
+| :--- | :--- |
+| think through a new idea | `/plan` (full lane) |
+| make a quick plan | `/plan` and ask for a fast plan |
+| fix one small bug | `/plan` (fix lane), then `/build` |
+| implement the plan | `/build` |
+| run only the checks, not the tasks | `/test` |
+| see a UI tested in a real browser | `/build` (`agent-browser`, `qa-only`) |
+| deliver, update docs, and open a PR | `/ship` |
+| use one gstack, pstack, or other skill by itself | run it directly (see below) |
+
 ## What astack does and does not do
 
 **It does**
