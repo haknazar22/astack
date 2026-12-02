@@ -1,6 +1,6 @@
 'use strict';
 
-// The /test gate. The CLI runs the checks, records every result, and writes the verdict, so the model cannot declare PASS.
+// The verification gate that /build ends with (and the /test alias runs). The CLI runs the checks, records every result, and writes the verdict, so the model cannot declare PASS.
 // A check is satisfied only when astack ran it and it exited 0, or when the model reports evidence in a file that exists.
 // A reported result is listed as reported, never as run. Fingerprints stop a PASS from outliving a code change.
 
@@ -195,7 +195,7 @@ function describe(dir) {
 // ---- commands ----
 
 function start(dir) {
-  if (!exists(stateFile(dir))) throw new Error('.astack/STATE.md is missing. Run /start first');
+  if (!exists(stateFile(dir))) throw new Error('.astack/STATE.md is missing. Run /plan first');
   const existing = loadRun(dir);
   if (existing && existing.Status === 'OPEN') return { ok: true, lines: ['Resuming the open test run.', ...describe(dir)] };
 
@@ -332,20 +332,21 @@ function routeBuild(dir, reason) {
   logRow(dir, 'test', 'routed to /build', clean(reason), '.astack/blueprint.md', 'FAIL');
 }
 
-function routeIdeation(dir, reason) {
-  setKV(stateFile(dir), { 'Test Status': 'FAIL', 'Last Step': 'test failed', 'Next Command': '/ideation', 'Open Blockers': oneLine(reason) });
+function routePlan(dir, reason) {
+  setKV(stateFile(dir), { 'Test Status': 'FAIL', 'Last Step': 'test failed', 'Next Command': '/plan', 'Open Blockers': oneLine(reason) });
   if (exists(blueprintFile(dir))) fs.renameSync(blueprintFile(dir), path.join(dir, '.astack', 'blueprint.old.md'));
-  logRow(dir, 'test', 'routed to /ideation', clean(reason), '.astack/blueprint.old.md', 'FAIL');
+  logRow(dir, 'test', 'routed to /plan', clean(reason), '.astack/blueprint.old.md', 'FAIL');
 }
 
 function route(dir, args) {
-  const [target, ...rest] = args;
+  const [given, ...rest] = args;
+  const target = given === 'ideation' ? 'plan' : given;
   const flags = parseFlags(rest, ['reason']);
-  if (!['build', 'ideation'].includes(target) || !flags.reason || !flags.reason.trim()) {
-    throw new Error('Usage: astack test route <build|ideation> --reason <why>');
+  if (!['build', 'plan'].includes(target) || !flags.reason || !flags.reason.trim()) {
+    throw new Error('Usage: astack test route <build|plan> --reason <why>');
   }
   if (target === 'build') routeBuild(dir, flags.reason);
-  else routeIdeation(dir, flags.reason);
+  else routePlan(dir, flags.reason);
   markRun(dir, 'FAIL');
   return { ok: true, lines: [`Routed to /${target}. STATE.md now has Test Status: FAIL and Next Command: /${target}.`] };
 }
@@ -355,9 +356,9 @@ function finish(dir, args) {
   const { rows } = openRun(dir);
   if (flags.replan !== undefined) {
     if (!flags.replan.trim()) throw new Error('--replan needs a reason');
-    routeIdeation(dir, flags.replan);
+    routePlan(dir, flags.replan);
     markRun(dir, 'FAIL');
-    return { ok: true, lines: ['Test Status: FAIL. The plan is wrong, so the next command is /ideation.'] };
+    return { ok: true, lines: ['Test Status: FAIL. The plan is wrong, so the next command is /plan.'] };
   }
 
   const failed = rows.filter(row => row.status === 'fail');

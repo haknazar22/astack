@@ -1,7 +1,7 @@
 'use strict';
 
 // Gates between commands. Skills never call each other; these commands check files on disk
-// and refuse to move on without proof: `handoff` for /ideation, `task` for /build, `log` for the decision trail.
+// and refuse to move on without proof: `handoff` for /plan, `task` for /build, `log` for the decision trail.
 
 const fs = require('fs');
 const os = require('os');
@@ -48,7 +48,7 @@ function setKV(file, values) {
   fs.writeFileSync(file, lines.join('\n').replace(/\n*$/, '\n'));
 }
 
-// ---- decision log: same TSV as pstack show-me-your-work, so one trail runs from /ideation to /ship ----
+// ---- decision log: same TSV as pstack show-me-your-work, so one trail runs from /plan to /ship ----
 
 // A cell that starts with = + - @ would run as a formula when a reviewer opens the log in a spreadsheet.
 function cell(value) {
@@ -311,7 +311,7 @@ function parseFlags(args, valued, boolean = []) {
 }
 
 function checkState(projectDir) {
-  if (!exists(path.join(projectDir, '.astack', 'STATE.md'))) throw new Error('.astack/STATE.md is missing. Run /start first');
+  if (!exists(path.join(projectDir, '.astack', 'STATE.md'))) throw new Error('.astack/STATE.md is missing. Run /plan first');
 }
 
 function describe(projectDir, run, registry) {
@@ -449,7 +449,7 @@ function handoffCommand(args, { projectDir, registry }) {
       throw new Error(`Cannot finish: the blueprint no longer passes: ${error.message}`);
     }
     const open = receipts(projectDir, run).map(entry => entry.data.Open).filter(value => value && value !== 'None');
-    const state = { 'Test Status': 'PENDING', 'Last Step': 'ideation complete', 'Next Command': '/build' };
+    const state = { 'Test Status': 'PENDING', 'Last Step': 'plan complete', 'Next Command': '/build' };
     if (open.length) state['Open Blockers'] = open.join('; ');
     setKV(path.join(projectDir, '.astack', 'STATE.md'), state);
     setKV(path.join(ideationDir(projectDir), 'run.md'), { Status: 'DONE', Finished: now() });
@@ -457,7 +457,7 @@ function handoffCommand(args, { projectDir, registry }) {
     return {
       ok: true,
       lines: [
-        'Ideation finished. STATE.md now has Test Status: PENDING, Last Step: ideation complete, Next Command: /build.',
+        'Planning finished. STATE.md now has Test Status: PENDING, Last Step: plan complete, Next Command: /build.',
         ...receipts(projectDir, run).map(entry => `${entry.skill}: ${entry.data.Status}${entry.data.Open && entry.data.Open !== 'None' ? ` | open: ${entry.data.Open}` : ''}`)
       ]
     };
@@ -465,7 +465,7 @@ function handoffCommand(args, { projectDir, registry }) {
 
   // verify: /build runs this first
   if (run.Status !== 'DONE') {
-    return { ok: false, lines: ['Ideation is not finished.', ...describe(projectDir, run, registry), 'Run /ideation to finish it.'] };
+    return { ok: false, lines: ['Ideation is not finished.', ...describe(projectDir, run, registry), 'Run /plan to finish it.'] };
   }
   const problems = checkReceipts(projectDir, run);
   const lines = [...problems.errors.map(item => `Missing: ${item}`), ...problems.warnings.map(item => `Changed since ideation: ${item}`)];

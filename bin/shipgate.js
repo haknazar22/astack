@@ -147,14 +147,14 @@ function settle(dir, spec) {
 
 function stopped(dir, row) {
   endRun(dir, 'ABORTED');
-  return { ok: false, lines: [`You chose to stop (${row.id}). Nothing was shipped.`, 'To reconsider, run: astack ship start --reask', 'Reply //Next: /start'] };
+  return { ok: false, lines: [`You chose to stop (${row.id}). Nothing was shipped.`, 'To reconsider, run: astack ship start --reask', 'Reply //Next: /plan'] };
 }
 
 // ---- commands ----
 
 function start(dir, args, context) {
   const flags = parseFlags(args, []);
-  if (!exists(stateFile(dir))) throw new Error('.astack/STATE.md is missing. Run /start first');
+  if (!exists(stateFile(dir))) throw new Error('.astack/STATE.md is missing. Run /plan first');
   if (git(dir, ['rev-parse', '--is-inside-work-tree']) === null) throw new Error('This is not a Git repository, so there is nothing to ship');
   if (flags.reask) {
     ask.supersede(dir, 'ship:');
@@ -169,9 +169,9 @@ function start(dir, args, context) {
 
   const open = exists(blueprintFile(dir)) ? flow.parseBlueprint(read(blueprintFile(dir))).filter(task => !task.done) : [];
   if (open.length) return { ok: false, lines: [`Open tasks: ${open.map(task => `Task ${task.n}`).join(', ')}.`, 'Stop and reply //Next: /build'] };
-  if (parseKV(read(stateFile(dir)))['Test Status'] !== 'PASS') return { ok: false, lines: ['Test Status is not PASS.', 'Stop and reply //Next: /test'] };
+  if (parseKV(read(stateFile(dir)))['Test Status'] !== 'PASS') return { ok: false, lines: ['Test Status is not PASS.', 'Stop and reply //Next: /build'] };
   const verify = testgate.run(['verify'], { projectDir: dir });
-  if (!verify.ok) return { ok: false, lines: [...verify.lines, 'Stop and reply //Next: /test'] };
+  if (!verify.ok) return { ok: false, lines: [...verify.lines, 'Stop and reply //Next: /build'] };
 
   const branch = branchOf(dir);
   if (!branch) return { ok: false, lines: ['HEAD is detached. Create a branch first: git switch -c <type/short-name>, then run ship start again.'] };
@@ -459,9 +459,9 @@ function finish(dir, args) {
     fs.rmSync(path.join(dir, '.astack', to), { recursive: true, force: true });
     fs.renameSync(source, path.join(dir, '.astack', to));
   }
-  flow.setKV(stateFile(dir), { 'Test Status': 'PENDING', 'Last Step': 'ship complete', 'Next Command': '/start', 'Open Blockers': 'None' });
+  flow.setKV(stateFile(dir), { 'Test Status': 'PENDING', 'Last Step': 'ship complete', 'Next Command': '/plan', 'Open Blockers': 'None' });
   endRun(dir, 'DONE');
-  return { ok: true, lines: [`Shipped ${delivered.Commit.slice(0, 7)} on ${run.Branch}.`, flags.pr ? `PR: ${flags.pr}` : `No PR: ${flags['no-pr']}`, 'Next: reply //Next: /start'] };
+  return { ok: true, lines: [`Shipped ${delivered.Commit.slice(0, 7)} on ${run.Branch}.`, flags.pr ? `PR: ${flags.pr}` : `No PR: ${flags['no-pr']}`, 'Next: reply //Next: /plan'] };
 }
 
 function status(dir) {

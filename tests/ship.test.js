@@ -140,7 +140,7 @@ test('ship runs end to end: preflight, docs, deferred items, audit, PR text, app
   const state = text('.astack/STATE.md');
   assert.match(state, /Test Status: PENDING/);
   assert.match(state, /Last Step: ship complete/);
-  assert.match(state, /Next Command: \/start/);
+  assert.match(state, /Next Command: \/plan/);
   for (const name of ['blueprint.done.md', 'decisions.done.tsv', 'concerns.done.tsv', 'test.done']) assert.equal(fs.existsSync(path.join(dir, '.astack', name)), true, name);
   assert.equal(fs.existsSync(path.join(dir, '.astack', 'blueprint.md')), false);
   assert.match(text('.astack/decisions.done.tsv'), /ship\tshipped\thttps:\/\/github\.com\/o\/r\/pull\/7/);
@@ -176,11 +176,11 @@ test('preflight stops with the right next command for open tasks, a missing PASS
   write('.astack/blueprint.md', text('.astack/blueprint.md').replace('- [ ]', '- [x]'));
 
   write('impl.txt', 'changed after the test run\n');
-  assert.match(astack(['ship', 'start'], 1), /code changed after \/test passed[\s\S]*Stop and reply \/\/Next: \/test/);
+  assert.match(astack(['ship', 'start'], 1), /code changed after \/test passed[\s\S]*Stop and reply \/\/Next: \/build/);
   write('impl.txt', 'built\n');
 
   write('.astack/STATE.md', text('.astack/STATE.md').replace('Test Status: PASS', 'Test Status: PENDING'));
-  assert.match(astack(['ship', 'start'], 1), /Test Status is not PASS[\s\S]*Stop and reply \/\/Next: \/test/);
+  assert.match(astack(['ship', 'start'], 1), /Test Status is not PASS[\s\S]*Stop and reply \/\/Next: \/build/);
 });
 
 test('shipping from main is a concern: stop is remembered, --reask asks again, and only option B or a new branch lets it continue', t => {

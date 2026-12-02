@@ -12,7 +12,9 @@ const root = path.resolve(__dirname, '..');
 const home = os.homedir();
 const store = path.join(home, '.astack');
 const registry = JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'utf8'));
-const wrappers = ['start', 'ideation', 'build', 'test', 'ship'];
+const wrappers = ['plan', 'build', 'test', 'ship'];
+// Installs from before /start and /ideation became /plan still carry the old names in selection.json and --only.
+const legacyCommands = { start: 'plan', ideation: 'plan' };
 const skillDirs = ['.github', '.copilot', '.agents', '.cursor', '.claude'].map(dir => path.join(home, dir, 'skills'));
 const instructionFiles = [
   path.join(home, '.github', 'copilot-instructions.md'),
@@ -94,7 +96,7 @@ function normalizeCommands(commands) {
   if (!Array.isArray(commands) || commands.length === 0) {
     throw new Error('Select at least one workflow command');
   }
-  const selected = new Set(commands);
+  const selected = new Set(commands.map(command => legacyCommands[command] || command));
   const invalid = [...selected].filter(command => !wrappers.includes(command));
   if (invalid.length) throw new Error(`Unknown workflow command(s): ${invalid.join(', ')}. Choose from: ${wrappers.join(', ')}`);
   return wrappers.filter(command => selected.has(command));
@@ -656,7 +658,7 @@ function doctor({ selection = readSelection(), includePrerequisites = true, deta
   diagnostics.push({
     status: exists(cliCopy) ? 'PASS' : 'MISSING',
     check: `CLI copy ${cliCopy}`,
-    result: exists(cliCopy) ? 'present' : 'missing; /start and /build need it',
+    result: exists(cliCopy) ? 'present' : 'missing; /plan and /build need it',
     fix: exists(cliCopy) ? '' : 'npx github:haknazar22/astack update'
   });
 
@@ -824,9 +826,14 @@ function initializeProjectState(projectDir = process.cwd()) {
       'Open Blockers: None',
       'Test Status: PENDING',
       'Last Step: state initialized',
-      'Next Command: /start',
+      'Next Command: /plan',
       ''
     ].join('\n'));
+  } else {
+    const text = fs.readFileSync(stateFile, 'utf8');
+    const migrated = text.replace(/^Next Command: \/(?:start|ideation)(?=\r?$)/m, 'Next Command: /plan')
+      .replace(/^Next Command: \/test(?=\r?$)/m, 'Next Command: /build');
+    if (migrated !== text) fs.writeFileSync(stateFile, migrated);
   }
   const mistakesFile = path.join(stateDir, 'mistakes.md');
   if (!exists(mistakesFile)) {
@@ -1062,7 +1069,7 @@ function helpText() {
     '       astack guard [command]',
     '       astack handoff <start [--mode fast]|next|done <skill> --artifact <path>|skip <skill> --reason <text>|finish|verify>',
     '       astack task <red N|done N|verify|reads>',
-    '       astack test <start|run <id> [-- <command>]|note <id> <path> --result pass|fail|unproven <id> --reason <text>|add <id> <label>|scan|finish|route <build|ideation> --reason <text>|verify|status>',
+    '       astack test <start|run <id> [-- <command>]|note <id> <path> --result pass|fail|unproven <id> --reason <text>|add <id> <label>|scan|finish|route <build|plan> --reason <text>|verify|status>',
     '       astack ship <start|docs|todos|audit|pr|approve|deliver|finish|status>',
     '       astack ask --skill <command> --title <t> --why <w> --stakes <s> --a <o> --b <o> --c <o> --rec <a|b|c> --because <r>',
     '       astack decide <id> --choice <a|b|c> --reply "<the user\'s words>" | astack concerns',

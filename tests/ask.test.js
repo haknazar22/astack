@@ -49,6 +49,15 @@ test('ask prints a gstack-style brief with exactly three options, a recommendati
   assert.ok(out.indexOf('(recommended)') === out.lastIndexOf('(recommended)'), 'exactly one option is recommended');
 });
 
+test('ask with no arguments prints the format once, so wrappers only point at it', t => {
+  const { astack, dir } = project(t);
+  const out = astack(['ask']);
+  assert.match(out, /Usage: .*ask --skill <command> --key <topic> --title/);
+  assert.match(out, /exactly 3 options and a recommendation, never an open question/);
+  assert.match(out, /decide <id> --choice <a\|b\|c> --reply/);
+  assert.equal(fs.existsSync(path.join(dir, '.astack', 'concerns.tsv')), false, 'printing the format must not open a concern');
+});
+
 test('ask refuses a vague, long, or incomplete concern', t => {
   const { astack } = project(t);
   assert.match(astack(['ask', ...flags({ c: undefined })], 1), /exactly three options\. --c is missing/);

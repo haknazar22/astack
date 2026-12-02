@@ -1,6 +1,6 @@
 'use strict';
 
-// Fast checks for the text AI models read: the five wrappers and the global instruction block.
+// Fast checks for the text AI models read: the wrappers and the global instruction block.
 // Run alone with: node --test tests/wrappers.test.js
 
 const assert = require('node:assert/strict');
@@ -10,14 +10,19 @@ const { test } = require('node:test');
 
 const root = path.resolve(__dirname, '..');
 const registry = require('../registry.json');
-const wrappers = ['start', 'ideation', 'build', 'test', 'ship'];
+const wrappers = ['plan', 'build', 'test', 'ship'];
 const blockBudget = 220;
+const wrapperLineBudget = 60;
+const wrapperWordBudget = 700;
+const totalLineBudget = 180;
+const lensRowBudget = 8;
 const beginMarker = '<!-- BEGIN ASTACK -->';
 const endMarker = '<!-- END ASTACK -->';
 
 const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
 const wrapperText = name => read('skills', name, 'SKILL.md');
 const words = text => text.trim().split(/\s+/).length;
+const lines = text => text.trimEnd().split(/\r?\n/).length;
 
 function markedBlock() {
   const text = read('AGENTS.md');
@@ -27,7 +32,18 @@ function markedBlock() {
   return text.slice(start, finish + endMarker.length);
 }
 
-test('only the five wrappers exist, each with valid frontmatter and the same skeleton', () => {
+// Every upstream skill path a wrapper names: full `~/.astack/src/...` paths, plus `source/path` cells in its tables.
+function upstreamPaths(text) {
+  const found = [...text.matchAll(/~\/\.astack\/src\/([a-z0-9-]+)\/([^\s`)]+)/g)].map(match => [match[1], match[2]]);
+  for (const row of text.split(/\r?\n/).filter(line => line.startsWith('|'))) {
+    for (const [, source, rest] of row.matchAll(/`([a-z0-9-]+)\/([^\s`)]+)`/g)) {
+      if (source in registry.sources) found.push([source, rest]);
+    }
+  }
+  return found;
+}
+
+test('only the wrappers exist, each with valid frontmatter and the same skeleton', () => {
   assert.deepEqual(fs.readdirSync(path.join(root, 'skills')).sort(), [...wrappers].sort());
   for (const wrapper of wrappers) {
     const text = wrapperText(wrapper);
@@ -37,6 +53,7 @@ test('only the five wrappers exist, each with valid frontmatter and the same ske
     assert.match(meta[2], /^Use /, `/${wrapper} description must say when to use it`);
     assert.doesNotMatch(meta[2], /:\s|\s#/, `/${wrapper} description must stay valid plain YAML`);
     assert.match(text, new RegExp(`^# /${wrapper}\\s*$`, 'm'), `/${wrapper} needs its title`);
+    assert.match(text, /^Goal: /m, `/${wrapper} needs a one-line Goal`);
     for (const heading of ['## Steps', '## Reply']) {
       assert.match(text, new RegExp(`^${heading}\\s*$`, 'm'), `/${wrapper} needs "${heading}"`);
     }
@@ -45,16 +62,33 @@ test('only the five wrappers exist, each with valid frontmatter and the same ske
   }
 });
 
+test('wrappers stay inside the line, word, step, and lens budgets', () => {
+  let total = 0;
+  for (const wrapper of wrappers) {
+    const text = wrapperText(wrapper);
+    total += lines(text);
+    assert.ok(lines(text) <= wrapperLineBudget, `/${wrapper} has ${lines(text)} lines; the budget is ${wrapperLineBudget}`);
+    assert.ok(words(text) <= wrapperWordBudget, `/${wrapper} has ${words(text)} words; the budget is ${wrapperWordBudget}`);
+    const steps = (text.split(/^## Steps\s*$/m)[1] || '').split(/^## /m)[0].match(/^\d+\. /gm) || [];
+    assert.ok(steps.length <= 8, `/${wrapper} has ${steps.length} steps; the budget is 8`);
+    const rows = text.split(/\r?\n/).filter(line => line.startsWith('|')).length;
+    assert.ok(rows === 0 || rows - 2 <= lensRowBudget, `/${wrapper} has ${rows - 2} lens rows; the budget is ${lensRowBudget}`);
+  }
+  assert.ok(total <= totalLineBudget, `wrappers have ${total} lines in total; the budget is ${totalLineBudget}`);
+});
+
 test('the global block stays inside its word budget', () => {
   const count = words(markedBlock());
   assert.ok(count <= blockBudget, `global block has ${count} words; the budget is ${blockBudget}`);
 });
 
-test('every upstream path in a wrapper resolves through registry.json and belongs to that command', () => {
+test('every upstream path in a wrapper resolves through registry.json, and every registered skill is reachable', () => {
+  assert.deepEqual(Object.keys(registry.commandSkills).sort(), [...wrappers].sort());
+  const principles = Object.keys(registry.principles);
   for (const wrapper of wrappers) {
     const registered = registry.commandSkills[wrapper];
     const used = new Set();
-    for (const [, sourceName, rest] of wrapperText(wrapper).matchAll(/~\/\.astack\/src\/([a-z0-9-]+)\/([^\s`)]+)/g)) {
+    for (const [sourceName, rest] of upstreamPaths(wrapperText(wrapper))) {
       const source = registry.sources[sourceName];
       assert.ok(source, `/${wrapper} reads unknown source "${sourceName}"`);
       const providers = Object.entries(source.skills)
@@ -69,8 +103,25 @@ test('every upstream path in a wrapper resolves through registry.json and belong
       own.forEach(name => used.add(name));
     }
     for (const skill of registered) {
+      // A pstack principle is reachable through the registry `principles` map, which /build points at.
+      if (principles.includes(skill) && wrapper === 'build') continue;
       assert.ok(used.has(skill), `commandSkills.${wrapper} lists "${skill}", but /${wrapper} never reads it`);
     }
+  }
+});
+
+test('the principles map in registry.json covers every registered principle, and /build points at it', () => {
+  const registered = registry.commandSkills.build.filter(skill => skill.startsWith('principle-'));
+  assert.deepEqual(Object.keys(registry.principles).sort(), [...registered].sort());
+  const pstack = registry.sources.pstack.skills;
+  for (const [name, trigger] of Object.entries(registry.principles)) {
+    assert.ok(pstack[name], `principle ${name} must be a registered pstack skill`);
+    assert.ok(trigger.trim().length > 0, `principle ${name} needs a trigger`);
+  }
+  const build = wrapperText('build');
+  assert.match(build, /`principles` in `~\/\.astack\/pkg\/registry\.json`/);
+  for (const name of ['principle-laziness-protocol', 'principle-prove-it-works', 'principle-test-behavior-not-implementation']) {
+    assert.ok(build.includes(`/${name}/SKILL.md`), `/build must always read ${name}`);
   }
 });
 
@@ -81,30 +132,27 @@ test('/ship updates existing docs first, then applies technical-writing before u
   assert.ok(at('technical-writing') < at('unslop'));
   assert.ok(at('unslop') < at('careful'), 'docs must be written before the staged-file audit');
   assert.match(ship, /Never bump `VERSION`/);
-  assert.match(ship, /Do not create doc pages/);
+  assert.match(ship, /do not create doc pages/);
 });
 
-test('wrappers write the state values that the router and the next wrapper rely on', () => {
-  const exits = {
-    ideation: ['Test Status: PENDING', 'Next Command: /build'],
-    build: ['Test Status: PENDING', 'Next Command: /test'],
-    ship: ['Test Status: PENDING', 'Next Command: /start']
-  };
-  for (const [wrapper, phrases] of Object.entries(exits)) {
-    for (const phrase of phrases) assert.ok(wrapperText(wrapper).includes(phrase), `/${wrapper} must write "${phrase}"`);
+test('wrappers write or route the state values that the router relies on', () => {
+  const plan = wrapperText('plan');
+  for (const phrase of ['Test Status: PENDING', 'Last Step: plan complete', 'Next Command: /build']) {
+    assert.ok(plan.includes(phrase), `/plan must write "${phrase}"`);
   }
+  for (const lane of ['fix', 'fast', 'full']) assert.match(plan, new RegExp(`\`${lane}\``), `/plan must name the ${lane} lane`);
 
-  const test = wrapperText('test');
-  const route = (status, next) => new RegExp(`\\|\\s*\`${status}\`\\s*\\|\\s*\`${next}\`\\s*\\|`);
-  assert.match(test, route('PASS', '/ship'));
-  assert.match(test, route('FAIL', '/build'));
-  assert.match(test, route('FAIL', '/ideation'));
-  assert.match(test, /- \[ \] \*\*Task N:\*\* Fix/, '/test must turn failures into unchecked blueprint tasks');
-  assert.match(test, /blueprint\.old\.md/);
-  assert.match(wrapperText('ship'), /blueprint\.done\.md/);
+  // /build leaves the verdict to the gate: PASS goes to /ship, anything else goes back to /build or on to /plan.
+  const build = wrapperText('build');
+  assert.match(build, /`test finish`/);
+  assert.match(build, /`PASS` then `\/ship`, else `\/build`/);
+  assert.match(build, /test finish --replan/);
+  assert.match(build, /test route build/);
+  assert.match(build, /add one unchecked fix task each to the blueprint \(its `Verify:` must fail now\)/);
 
-  const start = wrapperText('start');
-  for (const command of ['/build', '/test', '/ship', '/ideation']) assert.ok(start.includes(`\`${command}\``), `/start must route to ${command}`);
+  const block = markedBlock();
+  assert.doesNotMatch(block, /Next Command/, 'the router must depend on STATE.md facts, not on stored command names');
+  for (const wrapper of ['plan', 'build', 'ship', 'test']) assert.match(block, new RegExp(`\`/${wrapper}\``));
 });
 
 test('a wrapper that stops on a missing precondition points at a different command that can proceed', () => {
@@ -116,19 +164,16 @@ test('a wrapper that stops on a missing precondition points at a different comma
       assert.notEqual(target, `/${wrapper}`, `/${wrapper} must not send the user back to itself`);
     }
   }
-  // /start never stops, so every chain of stops ends there. /build may also stop toward /ideation, because an unfinished
-  // handoff or a false design premise can only be fixed by planning again. /ship only sends work to /build (open task)
-  // or /test (no PASS), and each of those proceeds in exactly that state.
-  assert.deepEqual(stops.start, []);
-  for (const wrapper of ['ideation', 'test']) {
-    assert.ok(stops[wrapper].length && stops[wrapper].every(target => target === '/start'), `/${wrapper} must stop toward /start`);
+  // /plan never stops, so every chain of stops ends there. /build and /test stop toward /plan: a missing blueprint or an
+  // unfinished handoff can only be fixed by planning. /ship sends open tasks, a missing PASS, and changed code to /build.
+  assert.deepEqual(stops.plan, []);
+  for (const wrapper of ['build', 'test']) {
+    assert.ok(stops[wrapper].length && stops[wrapper].every(target => target === '/plan'), `/${wrapper} must stop toward /plan`);
   }
-  assert.ok(stops.build.includes('/start') && stops.build.every(target => ['/start', '/ideation'].includes(target)),
-    '/build must stop toward /start or /ideation');
-  assert.deepEqual([...new Set(stops.ship)].sort(), ['/build', '/test']);
+  assert.deepEqual([...new Set(stops.ship)], ['/build']);
 });
 
-test('every gate command a wrapper runs exists, and every task type is named by the gate, the blueprint template, and /build', () => {
+test('every gate command a wrapper runs exists, and every task type is named by the gate, /plan, and /build', () => {
   const { TYPES } = require('../bin/flow.js');
   const known = {
     handoff: ['start', 'next', 'done', 'skip', 'finish', 'verify'],
@@ -138,30 +183,30 @@ test('every gate command a wrapper runs exists, and every task type is named by 
     log: null, checkpoint: null, state: null, ask: null, decide: null, concerns: null
   };
   const used = new Set();
+  const gateCommand = /`(?:node "[^"]*astack\.js" )?(handoff|task|test|ship|log|ask|decide|checkpoint|state)(?: ([a-z-]+))?/g;
   for (const wrapper of wrappers) {
-    for (const [, command, sub] of wrapperText(wrapper).matchAll(/astack\.js" ([a-z]+)(?: ([a-z-]+))?/g)) {
-      assert.ok(command in known, `/${wrapper} runs unknown command "${command}"`);
-      if (known[command] && !known[command].includes(sub)) assert.fail(`/${wrapper} runs "${command} ${sub}", which the gate does not have`);
+    for (const [, command, sub] of wrapperText(wrapper).matchAll(gateCommand)) {
+      if (sub && known[command] && !known[command].includes(sub)) assert.fail(`/${wrapper} runs "${command} ${sub}", which the gate does not have`);
       used.add(command);
     }
   }
-  for (const command of ['handoff', 'task', 'test', 'ship', 'log']) assert.ok(used.has(command), `no wrapper runs "${command}"`);
+  for (const command of ['handoff', 'task', 'test', 'ship', 'log', 'ask', 'checkpoint', 'state']) assert.ok(used.has(command), `no wrapper runs "${command}"`);
 
-  const typeList = `\`${TYPES.join('`, `')}\``.replace(/`, `(?=[^`]*`$)/, '`, or `');
-  assert.ok(wrapperText('ideation').includes(typeList), `/ideation must list the task types as ${typeList}`);
-  assert.ok(wrapperText('ideation').includes(`<${TYPES.join('|')}>`), 'the blueprint template must list the task types');
-  for (const type of TYPES) assert.match(wrapperText('build'), new RegExp(`\\| \`${type}\` \\| \`[^\`]*playbooks/[a-z-]+\\.md\``), `/build needs a playbook row for ${type}`);
+  assert.ok(wrapperText('plan').includes(`<${TYPES.join('|')}>`), 'the blueprint format in /plan must list the task types');
+  const build = wrapperText('build');
+  assert.ok(build.includes(`\`Type:\` ${TYPES.join(', ')}`), '/build must name every task type for its playbook');
+  assert.ok(build.includes('playbooks/<feature|bug-fix|refactoring|perf-issue|visual-parity>.md'));
 });
 
-test('the ideation step table matches the pipelines in registry.json, in order', () => {
-  const text = wrapperText('ideation');
-  const rows = [...text.matchAll(/^\| `([a-z-]+)`(?: \(optional\))? \|/gm)].map(match => match[1]);
-  assert.deepEqual(rows, registry.pipelines.ideation.normal.map(step => step.skill));
+test('the /plan step table matches the pipelines in registry.json, in order', () => {
+  const text = wrapperText('plan');
+  const rows = [...text.matchAll(/^\| `([a-z-]+)`(?: \((?:optional|fast only)\))? \|/gm)].map(match => match[1]);
+  assert.deepEqual(rows, ['autoplan', ...registry.pipelines.ideation.normal.map(step => step.skill)]);
   assert.deepEqual(registry.pipelines.ideation.fast.map(step => step.skill)[0], 'autoplan');
-  assert.ok(registry.commandSkills.start.includes('autoplan') && !registry.commandSkills.ideation.includes('autoplan'));
-  assert.ok(wrapperText('start').includes('handoff start --mode fast'));
+  assert.ok(registry.commandSkills.plan.includes('autoplan'));
+  assert.ok(text.includes('--mode fast'));
   for (const mode of Object.values(registry.pipelines.ideation)) {
-    for (const step of mode) assert.ok(registry.sources && Object.values(registry.sources).some(source => step.skill in source.skills), `${step.skill} is not registered`);
+    for (const step of mode) assert.ok(Object.values(registry.sources).some(source => step.skill in source.skills), `${step.skill} is not registered`);
   }
 });
 
@@ -172,12 +217,14 @@ test('state fields documented for models are used by the wrappers', () => {
   }
 });
 
-test('the global block routes each command through a self-filtering marker line', () => {
+test('the global block routes each command through a self-filtering marker line, from STATE.md alone', () => {
   const block = markedBlock();
   for (const wrapper of wrappers) {
     assert.match(block, new RegExp(`<!-- ASTACK_COMMAND:${wrapper} -->\\r?\\n- [^\\r\\n]*\`/${wrapper}\``),
       `the block needs a router line for /${wrapper}`);
   }
+  assert.match(block, /<!-- ASTACK_COMMAND:plan -->\r?\n- [^\r\n]*STATE\.md[^\r\n]*blueprint\.md[^\r\n]*is missing/);
+  assert.match(block, /<!-- ASTACK_COMMAND:build -->\r?\n- [^\r\n]*`- \[ \]` task[^\r\n]*`Test Status` is not `PASS`/);
   for (const rule of [
     /Run the command the user names/,
     /asks for work \([^)]*continue[^)]*\)/,
@@ -186,60 +233,60 @@ test('the global block routes each command through a self-filtering marker line'
     /Never delete tests, weaken assertions, or fake a pass/,
     /Never expose secrets or API keys/,
     /\.astack\/mistakes\.md/,
-    /\/\/Next:/
+    /\/\/Next:/,
+    /runs another installed skill directly, do it, then update `Last Step`[^\r\n]*`Test Status: PENDING` if code changed/
   ]) assert.match(block, rule);
 
-  // The outside-workflow rule rides on the /test line, so a --skip test install does not keep it.
-  assert.match(block, /<!-- ASTACK_COMMAND:test -->\r?\n- [^\r\n]*outside a workflow[^\r\n]*Test Status: PENDING/);
+  // The outside-workflow rule rides on the /build line, so a --skip build install does not keep it.
+  assert.match(block, /<!-- ASTACK_COMMAND:build -->\r?\n- [^\r\n]*outside a workflow[^\r\n]*Test Status: PENDING/);
 
   // Text outside the marker lines is installed for every selection, so it must never tell the model to run a command.
   const alwaysOn = block.replace(/^<!-- ASTACK_COMMAND:[a-z0-9-]+ -->\r?\n[^\r\n]*\r?\n?/gm, '');
   assert.doesNotMatch(alwaysOn, /\brun\s+`[/$]/i, 'always-on text must not say "run `/command`"');
 });
 
-test('TDD is stated as a hard rule in /build, /ideation, /start, and /test, and /build runs red before the worker and done after', () => {
+test('TDD is a hard rule in /build and /plan, and /build runs red before the worker and done after', () => {
   const build = wrapperText('build');
-  assert.match(build, /TDD is a hard rule here/);
-  assert.match(build, /pstack `tdd` says to skip a test when it is impractical\. This file wins/);
+  assert.match(build, /TDD is a hard rule, even where pstack `tdd` allows skipping: no task is checked without a recorded failing run/);
   const at = text => build.indexOf(text);
-  assert.ok(at('task red <N>') !== -1 && at('task red <N>') < at('Delegate the code to a worker'), 'red must run before the worker writes code');
-  assert.ok(at('Delegate the code to a worker') < at('task done <N>'));
+  assert.ok(at('task red <N>') !== -1 && at('task red <N>') < at('Brief a worker'), 'red must run before the worker writes code');
+  assert.ok(at('Brief a worker') < at('task done <N>'));
   assert.match(build, /--pin/);
-  assert.match(wrapperText('ideation'), /TDD is a hard rule in `\/build`: the `Verify:` command must fail before/);
-  assert.match(wrapperText('start'), /a check that fails now and passes once the fix works/);
-  assert.match(wrapperText('test'), /reproduce the failure: it fails now and passes once the fix works/);
+  assert.match(wrapperText('plan'), /TDD is a hard rule in `\/build`: `Verify:` must fail before the change/);
 });
 
-test('/test never edits code, lets the gate write the verdict, uses the report-only qa, and /ship refuses a stale or unproven PASS', () => {
-  const text = wrapperText('test');
-  assert.match(text, /You never edit code in `\/test`/);
-  assert.match(text, /`astack test` runs the checks, records each result, and writes `Test Status` itself/);
-  assert.ok(text.includes('/qa-only/SKILL.md'), '/test must read qa-only');
-  assert.ok(!text.includes('/gstack/qa/SKILL.md'), '/test must not read the qa that fixes and commits');
-  assert.ok(!text.includes('systematic-debugging'), 'debugging belongs to /build');
-  assert.match(text, /Do not use gstack `qa` here, because it fixes bugs and commits them/);
-  for (const sub of ['start', 'run', 'note', 'unproven', 'add', 'scan', 'finish', 'route', 'status']) {
-    assert.ok(text.includes(`test ${sub}`), `/test must name "test ${sub}"`);
+test('/build verifies without editing code, lets the gate write the verdict, uses the report-only qa, and /ship refuses a stale PASS', () => {
+  const build = wrapperText('build');
+  assert.ok(build.includes('/qa-only/SKILL.md'), '/build must read qa-only');
+  assert.ok(!build.includes('/gstack/qa/SKILL.md'), '/build must not read the qa that fixes and commits');
+  assert.ok(!build.includes('systematic-debugging'));
+  assert.match(build, /never gstack `qa`, which commits/);
+  for (const sub of ['start', 'run', 'note', 'unproven', 'add', 'scan', 'finish', 'route']) {
+    assert.ok(build.includes(`test ${sub}`), `/build must name "test ${sub}"`);
   }
-  // The gate decides the start of the run, so the model cannot skip the check of the build.
-  assert.ok(text.indexOf('test start') < text.indexOf('test finish'));
-  assert.match(text, /npm install -g agent-browser/);
-  assert.match(text, /ask the user first, because that skill writes a new skill folder into the repo/);
+  assert.ok(build.indexOf('`test start`') < build.indexOf('`test finish`'), 'the gate opens the run before it closes it');
+  assert.ok(build.indexOf('checkpoint') < build.indexOf('task red <N>'), 'the checkpoint comes before any code changes');
+  assert.match(build, /no `verify-\*` skill \(ask first\)/);
+
+  const alias = wrapperText('test');
+  assert.match(alias, /never edit code/i);
+  assert.match(alias, /only its steps 5 to 7/);
+  assert.ok(!/~\/\.astack\/src\//.test(alias), 'the /test alias reads no upstream skill itself');
 
   const ship = wrapperText('ship');
   assert.match(ship, /stop and reply `\/\/Next: \/build`/);
-  assert.match(ship, /stop and reply `\/\/Next: \/test`/);
-  assert.ok(ship.indexOf('ship start') < ship.indexOf('document-release/SKILL.md'), 'the preflight (which runs test verify) must come before any doc work');
-  assert.match(ship, /`test verify`/, '/ship must say that the preflight checks the code did not change after /test');
+  assert.ok(ship.indexOf('ship start') < ship.indexOf('document-release/SKILL.md'), 'the preflight must come before any doc work');
+  assert.match(ship, /did not change after the checks/);
   assert.match(ship, /An approval covers only the exact change the user saw/);
-  assert.match(ship, /\.astack\/test\//);
 });
 
 test('/ship runs every gate step in order, and the order matches the gate in bin/shipgate.js', () => {
   const ship = wrapperText('ship');
-  const steps = ['ship start', 'ship docs', 'ship todos', 'ship audit', 'ship pr', 'ship approve', 'ship deliver', 'ship finish'];
-  const at = steps.map(step => ship.indexOf(`astack.js" ${step}`));
+  const steps = ['ship start', 'ship docs', 'ship todos', 'ship audit', 'ship pr', 'ship approve', 'ship deliver'];
+  const at = steps.map(step => ship.indexOf(step));
   at.forEach((index, i) => assert.ok(index !== -1, `/ship must run "${steps[i]}"`));
+  at.push(ship.lastIndexOf('ship finish'));
+  assert.ok(at[7] > at[6], '/ship must finish after deliver');
   assert.deepEqual([...at].sort((a, b) => a - b), at, '/ship must run its gate steps in order');
   // The wrapper reads the skill that owns each step before the gate command that proves it.
   const read = skill => ship.indexOf(`/${skill}/SKILL.md`);
@@ -247,19 +294,26 @@ test('/ship runs every gate step in order, and the order matches the gate in bin
   assert.ok(read('careful') < at[3], 'audit: read careful first');
   assert.ok(ship.indexOf('poteto-mode/worker.md') < at[4], 'pr: read worker.md first');
   assert.ok(ship.indexOf('gstack/ship/SKILL.md') > at[6] && ship.indexOf('gstack/ship/SKILL.md') < at[7], 'finish: open the PR with gstack ship after deliver');
+  assert.match(ship, /never `--tags` or `--force`/);
 });
 
-test('every wrapper raises decision briefs through the ask gate: 3 options, a recommendation, one concern at a time', () => {
-  for (const wrapper of wrappers) {
+test('/plan, /build, and /ship raise decision briefs through the ask gate once, and fix mechanical slips silently', () => {
+  for (const wrapper of ['plan', 'build', 'ship']) {
     const text = wrapperText(wrapper);
-    assert.match(text, /^## Decision briefs\s*$/m, `/${wrapper} needs "## Decision briefs"`);
-    assert.ok(text.includes(`astack.js" ask --skill ${wrapper} `), `/${wrapper} must run ask as its own skill`);
-    assert.match(text, /astack\.js" decide <id> --choice <a\|b\|c> --reply/, `/${wrapper} must record the answer with decide`);
-    assert.match(text, /fix it silently/, `/${wrapper} must auto-fix mechanical issues`);
-    assert.match(text, /Ask one concern at a time\. Always give exactly 3 options and a recommendation\. Never ask an open question\./);
+    assert.doesNotMatch(text, /^## Decision briefs\s*$/m, `/${wrapper} must not repeat the shared protocol`);
+    assert.match(text, /astack\.js" ask`? \(no arguments shows the 3-option format\)|astack\.js" ask` with no arguments for the 3-option format/, `/${wrapper} must point at the ask format`);
+    assert.match(text, /decide/, `/${wrapper} must record the answer with decide`);
+    assert.match(text, /[Ff]ix mechanical slips silently/, `/${wrapper} must auto-fix mechanical issues`);
     assert.doesNotMatch(text, /ask in plain chat/, `/${wrapper} must not bypass the brief for AskUserQuestion`);
   }
-  assert.match(wrapperText('ship'), /`\.astack\/concerns\.tsv` \(if it exists\) to `\.astack\/concerns\.done\.tsv`/, '/ship must archive concerns so an old answer never leaks into the next cycle');
+});
+
+test('every wrapper tells the model what to do when an upstream file is missing, and that the wrapper wins', () => {
+  for (const wrapper of ['plan', 'build', 'ship']) {
+    const text = wrapperText(wrapper);
+    assert.match(text, /npx github:haknazar22\/astack update/, `/${wrapper} must name the update command`);
+    assert.match(text, /This file wins|This file beats upstream|this file wins/, `/${wrapper} must say that it beats upstream skills`);
+  }
 });
 
 test('instructions never point users at the unrelated npm package named astack', () => {

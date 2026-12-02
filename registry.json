@@ -2,8 +2,7 @@
   "version": "1.0.0",
   "precedence": ["gstack", "pstack", "pocock", "context7", "superpowers", "vercel-agent-skills",   "impeccable", "agent-browser", "visual-explainer", "humanizer"],
   "commandSkills": {
-    "start": ["autoplan"],
-    "ideation": ["office-hours", "grill-me", "find-docs", "plan-ceo-review", "plan-eng-review", "writing-plans"],
+    "plan": ["autoplan", "office-hours", "grill-me", "find-docs", "plan-ceo-review", "plan-eng-review", "writing-plans"],
     "build": [
       "poteto-mode", "architect", "how", "why", "blast-radius", "tdd", "swarm", "arena", "interrogate", "figure-it-out",
       "no-comments", "show-me-your-work", "typescript-best-practices", "statechart", "benchmark-checklist", "unslop", "technical-writing",
@@ -14,10 +13,37 @@
       "principle-model-the-domain", "principle-never-block-on-the-human", "principle-outcome-oriented-execution", "principle-prove-it-works",
       "principle-redesign-from-first-principles", "principle-separate-before-serializing-shared-state", "principle-sequence-verifiable-units",
       "principle-subtract-before-you-add", "principle-test-behavior-not-implementation", "principle-type-system-discipline",
-      "react-best-practices", "impeccable", "find-docs", "visual-explainer", "humanizer"
+      "react-best-practices", "impeccable", "find-docs", "visual-explainer", "humanizer",
+      "create-verification-skill", "agent-browser", "qa-only", "critique"
     ],
-    "test": ["create-verification-skill", "benchmark-checklist", "agent-browser", "qa-only", "critique"],
+    "test": [],
     "ship": ["document-release", "technical-writing", "unslop", "correct", "poteto-mode", "careful", "gstack-ship"]
+  },
+  "principles": {
+    "principle-laziness-protocol": "always on: read at the start of /build",
+    "principle-prove-it-works": "always on: read at the start of /build",
+    "principle-test-behavior-not-implementation": "always on: read at the start of /build",
+    "principle-attack-the-premise": "two fixes that share one premise both failed",
+    "principle-boundary-discipline": "you wire validation, error handling, or a framework adapter",
+    "principle-build-the-lever": "the work is repeated or large enough that a script or codemod should do it",
+    "principle-encode-lessons-in-structure": "you write the same instruction a second time",
+    "principle-exhaust-the-design-space": "a new interaction or architecture has no precedent",
+    "principle-experience-first": "a product, UX, or scope tradeoff appears",
+    "principle-explain-the-number": "you measure a number and want to trust or report it",
+    "principle-fix-root-causes": "the same problem failed twice (also read why)",
+    "principle-foundational-thinking": "you write core types or data structures, or decide what concurrent actors share",
+    "principle-guard-the-context-window": "output is large, files are long, or you plan a fan-out",
+    "principle-make-operations-idempotent": "a command or loop must survive crashes and retries",
+    "principle-migrate-callers-then-delete-legacy-apis": "you add an internal API while old callers exist",
+    "principle-minimize-reader-load": "you review or shape code that is hard to trace",
+    "principle-model-the-domain": "you write stateful logic, or code that branches a lot",
+    "principle-never-block-on-the-human": "you are tempted to ask \"should I do X?\" on reversible work",
+    "principle-outcome-oriented-execution": "a rewrite or migration has explicit phase boundaries",
+    "principle-redesign-from-first-principles": "a new requirement must fit an existing design",
+    "principle-separate-before-serializing-shared-state": "concurrent workers might write the same file, branch, or key",
+    "principle-sequence-verifiable-units": "the work is multi-step, or a run of similar edits",
+    "principle-subtract-before-you-add": "you sequence an addition, refactor, or rewrite",
+    "principle-type-system-discipline": "you design types or a signature in a typed language"
   },
   "pipelines": {
     "ideation": {

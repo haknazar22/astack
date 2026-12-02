@@ -2,13 +2,13 @@
 
 ## Core philosophy
 
-astack never vendors third-party skill code. Keep contributions to the registry, the five wrappers in `skills/`, and the CLI or documentation that supports them. Upstream authors retain ownership of their work.
+astack never vendors third-party skill code. Keep contributions to the registry, the wrappers in `skills/` (`plan`, `build`, `ship`, and the `test` alias), and the CLI or documentation that supports them. Upstream authors retain ownership of their work.
 
 ## Add or update an upstream skill
 
 1. Add or update a source under `sources` in `registry.json`. Set its GitHub `repo`, list required setup under `prerequisites`, and map each skill name under `skills` to one or more candidate paths relative to that repository's root.
 2. Add the source name to `precedence`. Sources are checked in order; later sources take precedence when they provide the same skill name.
-3. Add each skill name to the matching `commandSkills` entry. Installers link only the five astack workflows, never upstream skill names.
+3. Add each skill name to the matching `commandSkills` entry. Installers link only the astack workflows, never upstream skill names.
 4. Add a row to that command's table in `skills/<command>/SKILL.md`. Write the path as `~/.astack/src/<source>/<registry path>/SKILL.md`. Do not copy upstream code into this repository.
 5. Run `npm test`. It checks that every path in a wrapper exists in `registry.json`, belongs to that wrapper's command, and that every registered skill is used.
 6. Open a pull request that explains the workflow fit, any overlap or precedence decisions, prerequisites, and evidence for the recommendation.
@@ -27,7 +27,7 @@ The wrappers in `skills/` are prompts. Small models read them, so keep them lite
 - **Size:** wrappers have no word limit. Keep the marked block in `AGENTS.md` under the word budget in `tests/wrappers.test.js`.
 - **Flow changes:** if a wrapper writes new values to `STATE.md` or the blueprint, update the router lines in the marked block of `AGENTS.md`, and check that no command can reach a dead end.
 - **Gates:** a wrapper never ticks a task, writes a receipt, writes `Test Status`, or commits for the user. It runs `handoff`, `task`, `test`, or `ship` from `bin/flow.js`, `bin/testgate.js`, and `bin/shipgate.js`. If you add a step, change `pipelines` in `registry.json`, the step table in the wrapper, and the proof in the gate together.
-- **Decision briefs:** every wrapper carries the same `## Decision briefs` section. It routes obvious fixes to a silent fix and everything subjective, high-risk, or hard to reverse to `ask` (exactly 3 options, one recommended) and `decide` in `bin/ask.js`. Only the `--skill` name and the examples in the table differ, so change all five together. `tests/wrappers.test.js` checks it.
+- **Decision briefs:** the protocol lives once, in `bin/ask.js` (`astack ask` with no arguments prints the format). Each wrapper carries a one-line pointer: obvious fixes are silent, and everything subjective, high-risk, or hard to reverse goes to `ask` (exactly 3 options, one recommended) and `decide`. `tests/wrappers.test.js` checks it.
 - **Tools:** a skill that needs a CLI declares it under `prerequisites` in `registry.json`. Add `autoInstall`, `install`, and `postInstall` when astack can set it up, so `init` and `update` install it and `doctor` checks it.
 
 ## Checks

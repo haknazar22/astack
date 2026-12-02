@@ -207,7 +207,7 @@ test('the audit and the fingerprint ignore .astack, and an accepted exception re
   assert.match(text('.astack/test/run.md'), /Fingerprint: [0-9a-f]{64}/);
 });
 
-test('add creates a required check, a replan routes to /ideation, and UI changes require browser and qa evidence', t => {
+test('add creates a required check, a replan routes to /plan, and UI changes require browser and qa evidence', t => {
   const { dir, astack, write, text } = built(t);
   write('ui/app.css', 'body { color: red; }\n');
   assert.match(astack(['test', 'start'], 1), /outside every task's Files: ui\/app\.css/);
@@ -224,7 +224,7 @@ test('add creates a required check, a replan routes to /ideation, and UI changes
 
   assert.match(astack(['test', 'finish', '--replan', ' '], 1), /needs a reason/);
   astack(['test', 'finish', '--replan', 'the design assumed a login page that does not exist']);
-  assert.match(text('.astack/STATE.md'), /Next Command: \/ideation/);
+  assert.match(text('.astack/STATE.md'), /Next Command: \/plan/);
   assert.match(text('.astack/STATE.md'), /Open Blockers: the design assumed a login page/);
   assert.equal(fs.existsSync(path.join(dir, '.astack', 'blueprint.old.md')), true);
   assert.equal(fs.existsSync(path.join(dir, '.astack', 'blueprint.md')), false);

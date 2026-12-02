@@ -9,7 +9,7 @@ const { test } = require('node:test');
 const fc = require('fast-check');
 
 const cli = path.resolve(__dirname, '..', 'bin', 'cli.js');
-const wrappers = ['start', 'ideation', 'build', 'test', 'ship'];
+const wrappers = ['plan', 'build', 'test', 'ship'];
 const dirs = ['.github', '.copilot', '.agents', '.cursor', '.claude'];
 
 test('registry maps every workflow to registered upstream skills', () => {
@@ -28,9 +28,8 @@ test('registry maps every workflow to registered upstream skills', () => {
 
 test('workflows route only the requested background skills', () => {
   const registry = require('../registry.json');
-  assert.deepEqual(registry.commandSkills.start, ['autoplan']);
-  assert.deepEqual(registry.commandSkills.ideation,
-    ['office-hours', 'grill-me', 'find-docs', 'plan-ceo-review', 'plan-eng-review', 'writing-plans']);
+  assert.deepEqual(registry.commandSkills.plan,
+    ['autoplan', 'office-hours', 'grill-me', 'find-docs', 'plan-ceo-review', 'plan-eng-review', 'writing-plans']);
 
   const pstack = registry.sources.pstack.skills;
   const build = registry.commandSkills.build;
@@ -52,10 +51,13 @@ test('workflows route only the requested background skills', () => {
     assert.ok(!build.includes(name), `/build must not route ${name}`);
   }
 
-  assert.deepEqual(registry.commandSkills.test,
-    ['create-verification-skill', 'benchmark-checklist', 'agent-browser', 'qa-only', 'critique']);
-  // /test never fixes code, so it uses the report-only qa and leaves debugging to /build.
-  assert.ok(!registry.commandSkills.test.includes('qa') && !registry.commandSkills.test.includes('systematic-debugging'));
+  // /build absorbed the verification pass, so it routes those skills, and the /test alias routes none itself.
+  for (const name of ['create-verification-skill', 'benchmark-checklist', 'agent-browser', 'qa-only', 'critique']) {
+    assert.ok(build.includes(name), `/build must route ${name}`);
+  }
+  assert.deepEqual(registry.commandSkills.test, []);
+  // Verification never fixes code, so it uses the report-only qa and leaves debugging to /build.
+  assert.ok(!build.includes('qa') && !build.includes('systematic-debugging'));
   assert.deepEqual(registry.sources.gstack.skills['qa-only'], ['qa-only']);
   const tools = Object.fromEntries(Object.entries(registry.sources).flatMap(([name, source]) => source.prerequisites.filter(item => item.autoInstall).map(item => [name, item])));
   assert.equal(tools['agent-browser'].install, 'npm install -g agent-browser');
@@ -90,10 +92,8 @@ function fixture(t, sourceRegistry) {
   fs.writeFileSync(path.join(pkg, 'AGENTS.md'), [
     '<!-- BEGIN ASTACK -->',
     'fixture instructions',
-    '<!-- ASTACK_COMMAND:start -->',
-    '- start command',
-    '<!-- ASTACK_COMMAND:ideation -->',
-    '- ideation command',
+    '<!-- ASTACK_COMMAND:plan -->',
+    '- plan command',
     '<!-- ASTACK_COMMAND:build -->',
     '- build command',
     '<!-- ASTACK_COMMAND:test -->',
@@ -144,8 +144,7 @@ function fixture(t, sourceRegistry) {
   const registryTemplate = sourceRegistry || {
     precedence: ['first', 'second'],
     commandSkills: {
-      start: [],
-      ideation: ['old'],
+      plan: ['old'],
       build: ['shared'],
       test: [],
       ship: []
@@ -197,7 +196,7 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   }
   assert.equal((fs.readFileSync(instructions, 'utf8').match(/<!-- BEGIN ASTACK -->/g) || []).length, 1);
   delete registry.sources.first.skills.old;
-  registry.commandSkills.ideation = [];
+  registry.commandSkills.plan = [];
   saveRegistry();
   command('update');
   assert.equal(fs.existsSync(path.join(home, '.agents', 'skills', 'old')), false);
@@ -206,7 +205,7 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   const failure = command('doctor', 1);
   assert.match(failure.stdout, /\[MISSING\].*Skill link/);
   command('update');
-  const unrelated = path.join(home, '.github', 'skills', 'start');
+  const unrelated = path.join(home, '.github', 'skills', 'plan');
   fs.unlinkSync(unrelated);
   fs.mkdirSync(unrelated);
   fs.writeFileSync(path.join(unrelated, 'keep'), 'keep');
@@ -240,7 +239,7 @@ test('real registry, wrappers and AGENTS.md install together; every installed wr
     const text = fs.readFileSync(path.join(store, 'skills', wrapper, 'SKILL.md'), 'utf8');
     assert.doesNotMatch(text, /~\/\.astack/, `/${wrapper} still contains an unexpanded ~ path`);
     for (const piece of text.split(prefix).slice(1)) {
-      const relative = /^[^\s`)]+/.exec(piece)[0];
+      const relative = (/^[^\s`)]+/.exec(piece) || [''])[0];
       if (!relative.endsWith('/SKILL.md')) continue;
       assert.ok(fs.existsSync(path.join(store, 'src', relative)), `/${wrapper} points at ${relative}, which init did not fetch`);
     }
@@ -252,7 +251,7 @@ test('real registry, wrappers and AGENTS.md install together; every installed wr
   command('doctor', 0, {}, ['--links-only']);
 });
 
-test('update after a real-registry init keeps the same five workflow links, and doctor still passes', t => {
+test('update after a real-registry init keeps the same workflow links, and doctor still passes', t => {
   const { home, pkg, command } = fixture(t, require('../registry.json'));
   const root = path.resolve(__dirname, '..');
   fs.copyFileSync(path.join(root, 'AGENTS.md'), path.join(pkg, 'AGENTS.md'));
@@ -270,12 +269,12 @@ test('update after a real-registry init keeps the same five workflow links, and 
 test('partial installs keep only the matching router lines from the real AGENTS.md', t => {
   const { home, pkg, command } = fixture(t);
   fs.copyFileSync(path.resolve(__dirname, '..', 'AGENTS.md'), path.join(pkg, 'AGENTS.md'));
-  command('init', 0, {}, ['--only', 'start,build']);
+  command('init', 0, {}, ['--only', 'plan,build']);
   const instructions = fs.readFileSync(path.join(home, '.github', 'copilot-instructions.md'), 'utf8');
-  assert.match(instructions, /run `\/start`/);
+  assert.match(instructions, /run `\/plan`/);
   assert.match(instructions, /run `\/build`/);
-  assert.doesNotMatch(instructions, /run `\/ideation`|run `\/test`|run `\/ship`/);
-  assert.doesNotMatch(instructions, /Test Status: PENDING/, 'the outside-workflow rule belongs to /test');
+  assert.doesNotMatch(instructions, /run `\/test`|run `\/ship`/);
+  assert.match(instructions, /Test Status: PENDING/, 'the outside-workflow rule rides on the /build line');
   assert.doesNotMatch(instructions, /\n\s*\n\s*\n/, 'dropped router lines must not leave stacked blank lines');
   command('doctor', 0, {}, ['--links-only']);
 });
@@ -358,7 +357,7 @@ test('guard allows ordinary code and env templates but blocks real secrets and p
 
 test('conflicts, modified checkouts and malformed blocks fail without data loss', t => {
   const { home, command } = fixture(t);
-  const conflict = path.join(home, '.agents', 'skills', 'start');
+  const conflict = path.join(home, '.agents', 'skills', 'plan');
   fs.mkdirSync(conflict, { recursive: true });
   fs.writeFileSync(path.join(conflict, 'keep'), 'keep');
   assert.match(command('init', 1).stderr, /Refusing to replace non-astack path/);
@@ -385,44 +384,72 @@ test('conflicts, modified checkouts and malformed blocks fail without data loss'
 test('selective init and update persist command selection and only link mapped skills', t => {
   const { home, pkg, run, command } = fixture(t);
   const cliPath = path.join(pkg, 'bin', 'cli.js');
-  run(process.execPath, [cliPath, '--only', 'ideation']);
+  run(process.execPath, [cliPath, '--only', 'plan']);
 
   const selectionFile = path.join(home, '.astack', 'selection.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['ideation']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['plan']);
   assert.equal(fs.existsSync(path.join(home, '.astack', 'src', 'first', 'skills', 'old', 'SKILL.md')), true);
   assert.equal(fs.existsSync(path.join(home, '.astack', 'src', 'first', 'skills', 'shared', 'SKILL.md')), false);
   assert.equal(fs.existsSync(path.join(home, '.astack', 'src', 'second')), false);
 
   for (const dir of dirs) {
     const skills = path.join(home, dir, 'skills');
-    assert.equal(fs.existsSync(path.join(skills, 'ideation', 'SKILL.md')), true);
-    for (const name of ['start', 'build', 'test', 'ship', 'shared', 'old']) {
+    assert.equal(fs.existsSync(path.join(skills, 'plan', 'SKILL.md')), true);
+    for (const name of ['build', 'test', 'ship', 'shared', 'old']) {
       assert.equal(fs.existsSync(path.join(skills, name)), false);
     }
   }
   const instructionFile = path.join(home, '.github', 'copilot-instructions.md');
   let instructions = fs.readFileSync(instructionFile, 'utf8');
-  assert.match(instructions, /- ideation command/);
+  assert.match(instructions, /- plan command/);
   assert.doesNotMatch(instructions, /- build command/);
   assert.equal(command('doctor').status, 0);
 
   command('update');
-  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['ideation']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['plan']);
   assert.equal(fs.existsSync(path.join(home, '.astack', 'src', 'second')), false);
 
-  command('update', 0, {}, ['--skip', 'ideation']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['start', 'build', 'test', 'ship']);
+  command('update', 0, {}, ['--skip', 'plan']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['build', 'test', 'ship']);
   for (const dir of dirs) {
     const skills = path.join(home, dir, 'skills');
-    assert.equal(fs.existsSync(path.join(skills, 'ideation')), false);
+    assert.equal(fs.existsSync(path.join(skills, 'plan')), false);
     assert.equal(fs.existsSync(path.join(skills, 'old')), false);
     assert.equal(fs.existsSync(path.join(skills, 'shared')), false);
     assert.equal(fs.existsSync(path.join(skills, 'build', 'SKILL.md')), true);
   }
   instructions = fs.readFileSync(instructionFile, 'utf8');
-  assert.doesNotMatch(instructions, /- ideation command/);
+  assert.doesNotMatch(instructions, /- plan command/);
   assert.match(instructions, /- build command/);
   assert.equal(command('doctor').status, 0);
+});
+
+test('installs from before /start and /ideation became /plan keep working: old names map to plan', t => {
+  const { home, run, pkg, command } = fixture(t);
+  const cliPath = path.join(pkg, 'bin', 'cli.js');
+  run(process.execPath, [cliPath, '--only', 'start,ideation,build']);
+  const selectionFile = path.join(home, '.astack', 'selection.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['plan', 'build']);
+
+  fs.writeFileSync(selectionFile, JSON.stringify({ commands: ['start', 'ideation', 'build', 'test', 'ship'], skills: [] }));
+  command('update');
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')).commands, ['plan', 'build', 'test', 'ship']);
+  for (const dir of dirs) {
+    assert.deepEqual(fs.readdirSync(path.join(home, dir, 'skills')).sort(), [...wrappers].sort());
+  }
+});
+
+test('state migrates stored command names from before the /plan merge, and leaves current ones alone', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'astack-state-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const state = path.join(dir, '.astack', 'STATE.md');
+  const astack = () => spawnSync(process.execPath, [cli, 'state'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(astack().status, 0);
+  for (const [stored, migrated] of [['/start', '/plan'], ['/ideation', '/plan'], ['/test', '/build'], ['/ship', '/ship'], ['/build', '/build']]) {
+    fs.writeFileSync(state, `Goal: x\r\nNext Command: ${stored}\r\nOpen Blockers: None\r\n`);
+    assert.equal(astack().status, 0);
+    assert.equal(fs.readFileSync(state, 'utf8'), `Goal: x\r\nNext Command: ${migrated}\r\nOpen Blockers: None\r\n`);
+  }
 });
 
 test('--with installs any registered skill as its own command and persists across update', t => {
@@ -431,8 +458,8 @@ test('--with installs any registered skill as its own command and persists acros
   const linked = name => dirs.map(dir => fs.existsSync(path.join(home, dir, 'skills', name, 'SKILL.md')));
   const all = value => Array(dirs.length).fill(value);
 
-  command('init', 0, {}, ['--only', 'start', '--with', 'old']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')), { commands: ['start'], skills: ['old'] });
+  command('init', 0, {}, ['--only', 'test', '--with', 'old']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(selectionFile, 'utf8')), { commands: ['test'], skills: ['old'] });
   assert.deepEqual(linked('old'), all(true));
   assert.deepEqual(linked('shared'), all(false));
   command('doctor');
@@ -461,20 +488,20 @@ test('partial installs end each skill with the installed-commands note; full ins
   const note = list => `\n\n## Installed commands\n\nOnly these astack commands are installed: ${list}. ` +
     'If a step or reply names another astack command, do not run it.';
 
-  command('init', 0, {}, ['--only', 'ideation,build']);
-  for (const name of ['ideation', 'build']) assert.ok(installed(name).includes(note('`/ideation`, `/build`')), name);
+  command('init', 0, {}, ['--only', 'plan,build']);
+  for (const name of ['plan', 'build']) assert.ok(installed(name).includes(note('`/plan`, `/build`')), name);
 
   command('update');
   assert.equal(installed('build').split('## Installed commands').length - 1, 1, 'update must not duplicate the note');
 
   command('update', 0, {}, ['--skip', 'test']);
-  assert.ok(installed('ship').includes(note('`/start`, `/ideation`, `/build`, `/ship`')));
+  assert.ok(installed('ship').includes(note('`/plan`, `/build`, `/ship`')));
 
   command('init');
   for (const name of wrappers) assert.equal(installed(name), `wrapper ${name}`);
 });
 
-test('property: every partial selection notes exactly its own commands, including the historical ideation,build case', t => {
+test('property: every partial selection notes exactly its own commands, including the historical plan,build case', t => {
   fc.assert(fc.property(fc.subarray(wrappers, { minLength: 1, maxLength: wrappers.length - 1 }), selection => {
     const { home, command } = fixture(t);
     command('init', 0, {}, ['--only', selection.join(',')]);
@@ -485,7 +512,7 @@ test('property: every partial selection notes exactly its own commands, includin
       const noted = [...found[1].matchAll(/`\/([a-z-]+)`/g)].map(match => match[1]).sort();
       assert.deepEqual(noted, [...selection].sort());
     }
-  }), { numRuns: 6, examples: [[['ideation', 'build']]] });
+  }), { numRuns: 6, examples: [[['plan', 'build']]] });
 });
 
 test('property: every skill a workflow lists has a non-empty source path in the real registry', () => {
@@ -498,12 +525,12 @@ test('property: every skill a workflow lists has a non-empty source path in the 
   }), { examples: [['critique']] });
 });
 
-test('start-only installation needs no upstream checkout', t => {
+test('test-only installation needs no upstream checkout', t => {
   const { home, command } = fixture(t);
-  command('init', 0, {}, ['--only', 'start']);
+  command('init', 0, {}, ['--only', 'test']);
 
   assert.equal(fs.existsSync(path.join(home, '.astack', 'src')), false);
-  assert.equal(fs.existsSync(path.join(home, '.astack', 'skills', 'start', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(home, '.astack', 'skills', 'test', 'SKILL.md')), true);
   assert.equal(fs.existsSync(path.join(home, '.astack', 'selection.json')), true);
 });
 
@@ -517,8 +544,8 @@ test('selection flags reject invalid workflows and help documents supported opti
 
   assert.match(run(process.execPath, [cliPath, 'init', '--only'], 1).stderr, /--only requires/);
   assert.match(run(process.execPath, [cliPath, 'init', '--only', 'unknown'], 1).stderr, /Unknown workflow command/);
-  assert.match(run(process.execPath, [cliPath, 'init', '--only', 'ideation', '--skip', 'test'], 1).stderr, /either --only or --skip/);
-  assert.match(run(process.execPath, [cliPath, 'init', '--skip', 'start,ideation,build,test,ship'], 1).stderr, /At least one workflow command/);
+  assert.match(run(process.execPath, [cliPath, 'init', '--only', 'plan', '--skip', 'test'], 1).stderr, /either --only or --skip/);
+  assert.match(run(process.execPath, [cliPath, 'init', '--skip', 'plan,build,test,ship'], 1).stderr, /At least one workflow command/);
 });
 
 test('init and update install the tools that selected skills need, honor --no-tools, and never fail when a tool cannot be installed', t => {
@@ -538,7 +565,7 @@ test('init and update install the tools that selected skills need, honor --no-to
   const post = script('post.js', `require('fs').writeFileSync(${JSON.stringify(postFlag)}, 'ok');`);
   const registry = {
     precedence: ['tools'],
-    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    commandSkills: { plan: [], build: ['tooled'], test: [], ship: [] },
     sources: {
       tools: {
         repo: '',
@@ -629,7 +656,7 @@ test('init and update clone an upstream, run its setup with retries and without 
   git('commit', '-m', 'fixture');
   const registry = {
     precedence: ['tools'],
-    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    commandSkills: { plan: [], build: ['tooled'], test: [], ship: [] },
     sources: {
       tools: {
         repo: '',
@@ -692,7 +719,7 @@ test('uninstall keeps installed tools; uninstall --all removes them after checki
   };
   const registry = {
     precedence: ['tools'],
-    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    commandSkills: { plan: [], build: ['tooled'], test: [], ship: [] },
     sources: {
       tools: {
         repo: '',
@@ -752,7 +779,7 @@ test('doctor finds a prerequisite that npm installs as a .cmd shim on Windows', 
   fs.writeFileSync(path.join(bin, 'shimtool.cmd'), '@echo shimtool 1.2.3\r\n');
   const registry = {
     precedence: ['tools'],
-    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    commandSkills: { plan: [], build: ['tooled'], test: [], ship: [] },
     sources: {
       tools: {
         repo: '',
@@ -860,7 +887,7 @@ test('state initialization detects stack, preserves existing notes, and excludes
   const initialState = fs.readFileSync(state, 'utf8');
   assert.match(initialState, /Node\.js, Next\.js, Prisma, Supabase/);
   for (const line of [/^Goal: /m, /^Stack: Node\.js, Next\.js, Prisma, Supabase$/m, /^Decisions: /m, /^Open Blockers: /m,
-    /^Test Status: PENDING$/m, /^Last Step: /m, /^Next Command: \/start$/m]) {
+    /^Test Status: PENDING$/m, /^Last Step: /m, /^Next Command: \/plan$/m]) {
     assert.match(initialState, line);
   }
   const starterRules = fs.readFileSync(mistakes, 'utf8');

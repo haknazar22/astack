@@ -120,6 +120,17 @@ function supersede(dir, prefix) {
 }
 
 function askCommand(dir, args) {
+  if (!args.length) {
+    return {
+      ok: true,
+      lines: [
+        `Usage: ${cli} ask --skill <command> --key <topic> --title "<concern>" --why "<the concern and the file or line it affects>" --stakes "<what breaks if we pick wrong>" --a "<option>. Trade-off: <cost>" --b "<option>. Trade-off: <cost>" --c "<option>. Trade-off: <cost>" --rec <a|b|c> --because "<why>"`,
+        `Limits: title ${LIMITS.title}, why ${LIMITS.why}, stakes ${LIMITS.stakes}, because ${LIMITS.because}, each option ${LIMITS.option} characters.`,
+        'Send the brief it prints to the user as it is, then stop. Ask one concern at a time, always with exactly 3 options and a recommendation, never an open question.',
+        `Then run: ${cli} decide <id> --choice <a|b|c> --reply "<the user's own words>"`
+      ]
+    };
+  }
   const flags = parseFlags(args, ['skill', 'title', 'why', 'stakes', 'a', 'b', 'c', 'rec', 'because', 'key']);
   const { row } = raise(dir, {
     skill: flags.skill, key: flags.key, title: flags.title, why: flags.why, stakes: flags.stakes, because: flags.because,

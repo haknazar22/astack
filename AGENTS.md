@@ -3,14 +3,12 @@
 
 astack adds slash commands to this chat (in Codex, `$` replaces `/`). Run the command the user names. If the user asks for work (build, fix, change, continue, finish) and names no command, run the first line below that matches. Answer questions normally.
 
-<!-- ASTACK_COMMAND:start -->
-- `.astack/STATE.md` is missing, or its `Next Command` is `/start`: run `/start`.
-<!-- ASTACK_COMMAND:ideation -->
-- `.astack/blueprint.md` is missing: run `/ideation`.
+<!-- ASTACK_COMMAND:plan -->
+- `.astack/STATE.md` or `.astack/blueprint.md` is missing: run `/plan`.
 <!-- ASTACK_COMMAND:build -->
-- The blueprint has a `- [ ]` task: run `/build`.
+- The blueprint has a `- [ ]` task, or `Test Status` is not `PASS`: run `/build`. (After you change code outside a workflow, set `Test Status: PENDING`.)
 <!-- ASTACK_COMMAND:test -->
-- STATE.md does not say `Test Status: PASS`: run `/test`. (After you change code outside a workflow, set `Test Status: PENDING`.)
+- The user wants only the checks run: run `/test`.
 <!-- ASTACK_COMMAND:ship -->
 - Otherwise: run `/ship`.
 
@@ -19,6 +17,7 @@ Rules:
 - Never delete tests, weaken assertions, or fake a pass.
 - Never expose secrets or API keys. Never run destructive commands without asking.
 - Read `.astack/mistakes.md` before you write or ship code. Log each fix or user correction there as one line.
+- If the user runs another installed skill directly, do it, then update `Last Step` in STATE.md (and set `Test Status: PENDING` if code changed).
 - Only suggest astack commands, never a helper skill's own command.
 - End every astack reply with `//Next:` and one command or question.
 <!-- END ASTACK -->
@@ -27,18 +26,18 @@ Rules:
 
 The block above (between the markers) is installed into users' global AI instructions. Everything below is for people and AI agents who edit astack itself.
 
-astack is a zero-dependency Node.js CLI plus five skill files. It links upstream skills by reference and never copies their code.
+astack is a zero-dependency Node.js CLI plus four short skill files (`plan`, `build`, `ship`, and the `test` alias). It links upstream skills by reference and never copies their code.
 
 ## Map
 
 | Path | Purpose |
 | :--- | :--- |
-| `skills/<command>/SKILL.md` | The five wrappers. AI models read these as prompts. |
+| `skills/<command>/SKILL.md` | The wrappers: `plan`, `build`, `ship`, and the `test` alias. AI models read these as prompts. |
 | `AGENTS.md` | The marked block is copied into editors' global instructions. |
-| `registry.json` | Upstream repos, skill paths, which command loads which skill, and the `/ideation` step order under `pipelines`. |
+| `registry.json` | Upstream repos, skill paths, which command loads which skill, the pstack `principles` trigger map, and the `/plan` step order under `pipelines`. |
 | `bin/cli.js` | The installer and CLI: `init`, `update`, `doctor`, `check`, `state`, `checkpoint`, `rollback`, `guard`, `uninstall`, plus the gate commands. |
-| `bin/flow.js` | The gates: `handoff` (the `/ideation` order and proofs), `task` (the `/build` Verify gate and scope check), and `log` (`.astack/decisions.tsv`). |
-| `bin/testgate.js` | The `/test` gate: required checks, who may write the verdict, the code fingerprint, and the test-file audit. |
+| `bin/flow.js` | The gates: `handoff` (the `/plan` order and proofs), `task` (the `/build` Verify gate and scope check), and `log` (`.astack/decisions.tsv`). |
+| `bin/testgate.js` | The verification gate that `/build` ends with: required checks, who may write the verdict, the code fingerprint, and the test-file audit. |
 | `bin/shipgate.js` | The `/ship` gate: preflight, docs and PR text checks, the approval bound to the exact change, and the commit and push. |
 | `bin/ask.js` | The decision briefs: `ask` (exactly three options and a recommendation), `decide`, and the check that blocks gate commands while a concern is open. |
 | `bin/guard.js` | Optional hook that blocks secret writes and destructive commands. `task` also runs every `Verify:` command through it. |
@@ -49,8 +48,8 @@ astack is a zero-dependency Node.js CLI plus five skill files. It links upstream
 AI models read the wrappers, so keep them simple.
 
 1. Every `~/.astack/src/...` path must be `<source>/<registry path>/SKILL.md` from `registry.json`. `npm test` checks this.
-2. A wrapper must read every skill listed under its own command in `registry.json`, and no others.
-3. Keep the marked block under the word budget in `tests/wrappers.test.js`. Wrappers have no word limit. Use short numbered steps, plain words, tables for conditions, and one fixed reply template.
+2. A wrapper must read every skill listed under its own command in `registry.json`, and no others. The one exception is a pstack principle listed in `registry.json` `principles`: the wrapper points at that map instead of naming the file.
+3. Keep the marked block under 220 words. Each wrapper stays within 60 lines and 700 words, and all wrappers within 180 lines (`tests/wrappers.test.js`). Use short numbered steps, plain words, one lens table of at most 8 rows, and one fixed reply template.
 4. State files use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold, bullets, or other markup there.
 5. If you change what a wrapper writes to `.astack/STATE.md` or `.astack/blueprint.md`, update the router lines in the block above.
 6. After every wrapper edit, run `node --test tests/wrappers.test.js`.

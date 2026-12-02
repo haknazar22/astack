@@ -91,11 +91,11 @@ test('handoff refuses out-of-order steps, weak proofs, and unreasoned skips, and
   write('.astack/blueprint.md', blueprint(docs, task(1, '`a.js`', 'feature', 'node a.js')));
   astack(['handoff', 'done', 'writing-plans']);
 
-  assert.match(text('.astack/STATE.md'), /Next Command: \/start/, 'STATE must not move before finish');
+  assert.match(text('.astack/STATE.md'), /Next Command: \/plan/, 'STATE must not move before finish');
   astack(['handoff', 'finish']);
   const state = text('.astack/STATE.md');
   assert.match(state, /Test Status: PENDING/);
-  assert.match(state, /Last Step: ideation complete/);
+  assert.match(state, /Last Step: plan complete/);
   assert.match(state, /Next Command: \/build/);
   assert.equal((state.match(/Next Command:/g) || []).length, 1);
   assert.match(text('.astack/decisions.tsv'), /ideation\t.*office-hours DONE/);
@@ -135,7 +135,7 @@ test('handoff rejects a blueprint that was already there when ideation started, 
   astack(['handoff', 'done', 'writing-plans']);
 });
 
-test('handoff verify passes on the small-fix route, where /start wrote the blueprint and no ideation ran', t => {
+test('handoff verify passes on the small-fix route, where /plan wrote the blueprint and no handoff ran', t => {
   const { astack } = project(t);
   assert.match(astack(['handoff', 'verify']), /small-fix route/);
 });
