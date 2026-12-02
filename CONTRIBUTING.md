@@ -36,13 +36,15 @@ The wrappers in `skills/` are prompts. Small models read them, so keep them lite
 # About one second: wrapper layout, paths, block budget, router, docs
 node --test tests/wrappers.test.js
 
-# Everything, about two minutes
+# Everything: about five to six minutes on a Windows laptop; the five slowest tests print to stderr
 npm test
 ```
 
-Run `npm test` before every commit. The `Doctor` workflow also installs astack against the real upstream repositories every day, so a renamed upstream path fails CI.
+Tests need Node.js 18.15 or later (the summary reporter uses Node's custom test reporter). The CLI itself still runs on Node.js 18.0 or later.
 
-On Windows, also run the installer-shim test. CI does not run it:
+Run `npm test` before every commit. CI runs `npm ci` and `npm test` on Ubuntu, macOS, and Windows with Node 18. The `Doctor` workflow also installs astack against the real upstream repositories every day on Ubuntu, so a renamed upstream path fails CI.
+
+The Windows CI leg runs the installer-shim test. Run it locally on Windows too:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.test.ps1

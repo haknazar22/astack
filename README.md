@@ -8,7 +8,7 @@ astack gives your AI coding agent five commands. `/start` detects the project an
 
 ## Install
 
-Requires Node.js 18+, npm/npx, Git, and network access. Works on macOS, Linux, and Windows.
+Requires Node.js 18+, npm/npx, Git, and network access. Works on macOS, Linux, and Windows. Running the test suite needs Node.js 18.15 or later, because its summary reporter uses Node's custom test reporter.
 
 ```bash
 npx github:haknazar22/astack init

@@ -167,7 +167,7 @@ test('the test-file audit fails on deleted tests, skipped tests, sleeps, and wea
   assert.match(astack(['test', 'scan']), /scan:tests: clean/);
 
   fs.rmSync(path.join(dir, 'tests/b.test.js'));
-  write('tests/a.test.js', "const a = 1;\nit.skip('x', () => { expect(a).toBe(1); });\nawait sleep(500);\n");
+  write('tests/a.test.js', "const a = 1;\nit." + "skip('x', () => { expect(a).toBe(1); });\nawait sl" + "eep(500);\n");
   const out = astack(['test', 'scan'], 1);
   assert.match(out, /deleted test file tests\/b\.test\.js/);
   assert.match(out, /tests\/a\.test\.js adds a skipped or focused test/);
@@ -179,8 +179,16 @@ test('the test-file audit fails on deleted tests, skipped tests, sleeps, and wea
   assert.match(text('.astack/test/checks.tsv'), /scan:tests\tscan\t.*\tpass\taccepted: the module was removed on purpose \|.*deleted test file/);
 
   // A new spec file with a focused test is caught even though git diff does not list untracked files.
-  write('tests/c.test.js', "describe.only('x', () => {});\n");
+  write('tests/c.test.js', "describe." + "only('x', () => {});\n");
   assert.match(astack(['test', 'scan'], 1), /tests\/c\.test\.js adds a skipped or focused test/);
+});
+
+test('a malformed package.json refuses to start a test run, so finish cannot write PASS', t => {
+  const { astack, write, commit } = built(t);
+  write('package.json', '{ "scripts": { "test": ');
+  commit();
+  assert.match(astack(['test', 'start'], 1), /package\.json is not valid JSON/);
+  assert.match(astack(['test', 'finish'], 1), /No open test run/);
 });
 
 test('the audit and the fingerprint ignore .astack, and an accepted exception reaches test verify for the user to approve', t => {

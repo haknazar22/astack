@@ -8,12 +8,24 @@ permissions:
   contents: read
 jobs:
   doctor:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '18'
+      - run: npm ci
       - run: npm test
-      - run: node bin/cli.js init
-      - run: node bin/cli.js doctor --links-only
+      - name: Windows installer test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/install.test.ps1
+      - name: Ubuntu init and doctor
+        if: runner.os == 'Linux'
+        run: |
+          node bin/cli.js init
+          node bin/cli.js doctor --links-only

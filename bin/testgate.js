@@ -145,8 +145,8 @@ function detectScripts(dir) {
     let scripts = {};
     try {
       scripts = JSON.parse(read(manifest)).scripts || {};
-    } catch {
-      // An unreadable manifest means no project scripts are detected. The model can still add checks.
+    } catch (error) {
+      throw new Error(`package.json is not valid JSON (${error.message}). Fix it, then run: astack test start`);
     }
     const real = name => typeof scripts[name] === 'string' && !/no test specified/.test(scripts[name]);
     if (real('test')) found.push({ id: 'script:test', label: 'project test suite', command: 'npm test' });
@@ -214,6 +214,7 @@ function start(dir) {
     lines.push('No blueprint. Only the project checks, the test-file audit, and checks you add will count.');
   }
 
+  const scripts = detectScripts(dir);
   if (existing) {
     fs.rmSync(`${testDir(dir)}.old`, { recursive: true, force: true });
     fs.renameSync(testDir(dir), `${testDir(dir)}.old`);
@@ -221,7 +222,6 @@ function start(dir) {
 
   const rows = [];
   const add = (id, kind, label, command = '') => rows.push({ id, kind, label: clean(label), command: clean(command), status: 'pending', detail: '', ts: '' });
-  const scripts = detectScripts(dir);
   scripts.forEach(item => add(item.id, 'script', item.label, item.command));
   if (!scripts.length) lines.push('No project test script was found. Add the real checks with: astack test add <id> "<what it proves>"');
   tasks.filter(task => task.verify).forEach(task => add(`verify:${task.n}`, 'verify', `Task ${task.n}: ${task.action}`, task.verify));

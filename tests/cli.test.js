@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
+const fc = require('fast-check');
 
 const cli = path.resolve(__dirname, '..', 'bin', 'cli.js');
 const wrappers = ['start', 'ideation', 'build', 'test', 'ship'];
@@ -251,6 +252,21 @@ test('real registry, wrappers and AGENTS.md install together; every installed wr
   command('doctor', 0, {}, ['--links-only']);
 });
 
+test('update after a real-registry init keeps the same five workflow links, and doctor still passes', t => {
+  const { home, pkg, command } = fixture(t, require('../registry.json'));
+  const root = path.resolve(__dirname, '..');
+  fs.copyFileSync(path.join(root, 'AGENTS.md'), path.join(pkg, 'AGENTS.md'));
+  for (const wrapper of wrappers) {
+    fs.copyFileSync(path.join(root, 'skills', wrapper, 'SKILL.md'), path.join(pkg, 'skills', wrapper, 'SKILL.md'));
+  }
+  command('init', 0, { ASTACK_NO_TOOLS: '1' });
+  command('update', 0, { ASTACK_NO_TOOLS: '1' });
+  for (const dir of dirs) {
+    assert.deepEqual(fs.readdirSync(path.join(home, dir, 'skills')).sort(), [...wrappers].sort());
+  }
+  command('doctor', 0, {}, ['--links-only']);
+});
+
 test('partial installs keep only the matching router lines from the real AGENTS.md', t => {
   const { home, pkg, command } = fixture(t);
   fs.copyFileSync(path.resolve(__dirname, '..', 'AGENTS.md'), path.join(pkg, 'AGENTS.md'));
@@ -456,6 +472,30 @@ test('partial installs end each skill with the installed-commands note; full ins
 
   command('init');
   for (const name of wrappers) assert.equal(installed(name), `wrapper ${name}`);
+});
+
+test('property: every partial selection notes exactly its own commands, including the historical ideation,build case', t => {
+  fc.assert(fc.property(fc.subarray(wrappers, { minLength: 1, maxLength: wrappers.length - 1 }), selection => {
+    const { home, command } = fixture(t);
+    command('init', 0, {}, ['--only', selection.join(',')]);
+    for (const name of selection) {
+      const text = fs.readFileSync(path.join(home, '.astack', 'skills', name, 'SKILL.md'), 'utf8');
+      const found = /Only these astack commands are installed: (.+?)\. If/.exec(text);
+      assert.ok(found, `${name} has no installed-commands note`);
+      const noted = [...found[1].matchAll(/`\/([a-z-]+)`/g)].map(match => match[1]).sort();
+      assert.deepEqual(noted, [...selection].sort());
+    }
+  }), { numRuns: 6, examples: [[['ideation', 'build']]] });
+});
+
+test('property: every skill a workflow lists has a non-empty source path in the real registry', () => {
+  const registry = require('../registry.json');
+  const sourced = new Map(Object.values(registry.sources).flatMap(source => Object.entries(source.skills)));
+  const listed = [...new Set(Object.values(registry.commandSkills).flat())];
+  fc.assert(fc.property(fc.constantFrom(...listed), skill => {
+    assert.ok(sourced.has(skill), `${skill} is listed by a workflow but has no source`);
+    assert.ok(sourced.get(skill).length > 0, `${skill} has no source path`);
+  }), { examples: [['critique']] });
 });
 
 test('start-only installation needs no upstream checkout', t => {

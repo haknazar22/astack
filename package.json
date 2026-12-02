@@ -30,6 +30,9 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "test": "node --test tests/wrappers.test.js tests/flow.test.js tests/testgate.test.js tests/ask.test.js tests/ship.test.js tests/cli.test.js tests/update-check.test.js"
+    "test": "node --test --test-reporter=tap --test-reporter-destination=stdout --test-reporter=./tests/slow-reporter.js --test-reporter-destination=stderr tests/wrappers.test.js tests/flow.test.js tests/testgate.test.js tests/ask.test.js tests/ship.test.js tests/cli.test.js tests/update-check.test.js tests/slow-reporter.test.js"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }
