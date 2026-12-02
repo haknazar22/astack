@@ -83,7 +83,7 @@ test('start refuses an unproven build and finish refuses to write PASS before ev
   const out = astack(['test', 'finish']);
   assert.match(out, /Test Status: FAIL\. These checks have no passing result: script:test \(pending\)/);
   assert.match(text('.astack/STATE.md'), /Test Status: FAIL/);
-  assert.match(text('.astack/STATE.md'), /Next Command: \/test/);
+  assert.match(text('.astack/STATE.md'), /Next Command: \/build/);
   assert.match(text('.astack/STATE.md'), /Open Blockers: unproven or not run: script:test/);
   assert.notEqual(text('.astack/STATE.md'), before);
 });
@@ -117,7 +117,7 @@ test('PASS needs every check: astack runs fixed commands, the model may report e
 
   assert.match(astack(['test', 'verify']), /Test verify passed: 5 checks, 1 reported by the model and not run by astack \(S2\)/);
   write('impl.txt', 'changed after the test run\n');
-  assert.match(astack(['test', 'verify'], 1), /code changed after \/test passed/);
+  assert.match(astack(['test', 'verify'], 1), /code changed after the checks passed/);
   write('impl.txt', 'built\n');
   assert.match(astack(['test', 'verify']), /Test verify passed/);
 
@@ -151,7 +151,7 @@ test('an unproven check blocks PASS, keeps earlier results on resume, and clears
   astack(['test', 'unproven', 'S2', '--reason', 'agent-browser is not installed']);
 
   assert.match(astack(['test', 'finish']), /S2 \(unproven\)/);
-  assert.match(text('.astack/STATE.md'), /Next Command: \/test/);
+  assert.match(text('.astack/STATE.md'), /Next Command: \/build/);
   assert.match(text('.astack/STATE.md'), /Open Blockers: unproven or not run: S2 \(unproven\)/);
 
   assert.match(astack(['test', 'start']), /Resuming the open test run[\s\S]*script:test \[script\] pass/);

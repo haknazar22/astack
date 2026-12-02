@@ -176,7 +176,7 @@ test('preflight stops with the right next command for open tasks, a missing PASS
   write('.astack/blueprint.md', text('.astack/blueprint.md').replace('- [ ]', '- [x]'));
 
   write('impl.txt', 'changed after the test run\n');
-  assert.match(astack(['ship', 'start'], 1), /code changed after \/test passed[\s\S]*Stop and reply \/\/Next: \/build/);
+  assert.match(astack(['ship', 'start'], 1), /code changed after the checks passed[\s\S]*Stop and reply \/\/Next: \/build/);
   write('impl.txt', 'built\n');
 
   write('.astack/STATE.md', text('.astack/STATE.md').replace('Test Status: PASS', 'Test Status: PENDING'));

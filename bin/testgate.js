@@ -370,9 +370,9 @@ function finish(dir, args) {
   }
   if (open.length) {
     const list = open.map(row => `${row.id} (${row.status})`).join(', ');
-    setKV(stateFile(dir), { 'Test Status': 'FAIL', 'Last Step': 'test failed', 'Next Command': '/test', 'Open Blockers': `unproven or not run: ${list}` });
+    setKV(stateFile(dir), { 'Test Status': 'FAIL', 'Last Step': 'test failed', 'Next Command': '/build', 'Open Blockers': `unproven or not run: ${list}` });
     logRow(dir, 'test', 'test run blocked', list, '.astack/test/checks.tsv', 'UNPROVEN');
-    return { ok: true, lines: [`Test Status: FAIL. These checks have no passing result: ${list}.`, 'Fix the cause (for example, install the missing tool), then run /test again. The results so far are kept.'] };
+    return { ok: true, lines: [`Test Status: FAIL. These checks have no passing result: ${list}.`, 'Fix the cause (for example, install the missing tool), then run /build again to redo the checks. The results so far are kept.'] };
   }
 
   const state = parseKV(read(stateFile(dir)));
@@ -393,16 +393,16 @@ function finish(dir, args) {
 
 function verify(dir) {
   const run = loadRun(dir);
-  if (!run || run.Status !== 'PASS') return { ok: false, lines: ['There is no passing test run. Run /test.'] };
+  if (!run || run.Status !== 'PASS') return { ok: false, lines: ['There is no passing test run. Run /build.'] };
   const rows = loadChecks(dir) || [];
   const bad = rows.filter(row => !SATISFIED.includes(row.status));
-  if (bad.length) return { ok: false, lines: [`These checks have no passing result: ${bad.map(row => row.id).join(', ')}. Run /test.`] };
+  if (bad.length) return { ok: false, lines: [`These checks have no passing result: ${bad.map(row => row.id).join(', ')}. Run /build.`] };
   if (exists(stateFile(dir)) && parseKV(read(stateFile(dir)))['Test Status'] !== 'PASS') {
-    return { ok: false, lines: ['STATE.md does not say Test Status: PASS. Run /test.'] };
+    return { ok: false, lines: ['STATE.md does not say Test Status: PASS. Run /build.'] };
   }
   const lines = [];
   if (run.Fingerprint === 'no-git') lines.push('Staleness was not checked, because this is not a Git repository.');
-  else if (fingerprint(dir) !== run.Fingerprint) return { ok: false, lines: ['The code changed after /test passed. Run /test again.'] };
+  else if (fingerprint(dir) !== run.Fingerprint) return { ok: false, lines: ['The code changed after the checks passed. Run /build again.'] };
   const reported = rows.filter(row => row.status === 'reported');
   lines.push(`Test verify passed: ${rows.length} checks${reported.length ? `, ${reported.length} reported by the model and not run by astack (${reported.map(row => row.id).join(', ')})` : ''}.`);
   for (const row of rows.filter(item => item.detail.startsWith('accepted:'))) lines.push(`Accepted exception for the user to approve: ${row.id}: ${row.detail}`);
