@@ -7,7 +7,24 @@ description: Use first in a project, when .astack/STATE.md is missing, or when t
 
 Goal: set up `.astack/` and pick the next command. Do not write application code.
 
-**Upstream files:** only the fast lane reads one. Read it as a whole. Skip telemetry, update checks, and plan-mode steps. Where it says `AskUserQuestion`, ask in plain chat. If it conflicts with this file, this file wins. If a file is missing, stop and tell the user to run `npx github:haknazar22/astack update`.
+**Upstream files:** only the fast lane reads one. Read it as a whole. Skip telemetry, update checks, and plan-mode steps. Where it says `AskUserQuestion`, use a decision brief (see **Decision briefs**). If it conflicts with this file, this file wins. If a file is missing, stop and tell the user to run `npx github:haknazar22/astack update`.
+
+## Decision briefs
+
+When you hit a concern, an ambiguity, or a tradeoff, sort it first.
+
+| Kind | What you do |
+| :--- | :--- |
+| obvious and mechanical (a typo, a wrong path, a missing newline) | fix it silently and go on |
+| subjective, high-risk, or hard to reverse (two stacks or test commands could both be right, the request fits both a small fix and a new feature, a route that skips planning) | ask the user with a brief |
+
+To ask:
+
+1. Run `node "~/.astack/pkg/bin/astack.js" ask --skill start --key <topic> --title "<concern>" --why "<the concern and the file or line it affects, in one sentence>" --stakes "<what breaks if we pick wrong>" --a "<option>. Trade-off: <what it costs>" --b "<option>. Trade-off: <what it costs>" --c "<option>. Trade-off: <what it costs>" --rec <a|b|c> --because "<why this one is best>"`. It limits the length of each text, so keep them short.
+2. Send the brief it prints to the user as it is, then stop. Ask one concern at a time. Always give exactly 3 options and a recommendation. Never ask an open question.
+3. When the user replies, run `node "~/.astack/pkg/bin/astack.js" decide <id> --choice <a|b|c> --reply "<the user's own words>"`, then follow that option.
+
+`handoff`, `task`, and `test` refuse to run while a concern is open. If a `--key` was already answered, `ask` shows that answer instead of asking again.
 
 ## Steps
 

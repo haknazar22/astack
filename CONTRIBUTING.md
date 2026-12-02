@@ -26,7 +26,9 @@ The wrappers in `skills/` are prompts. Small models read them, so keep them lite
 - **State files:** use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold or bullets.
 - **Size:** wrappers have no word limit. Keep the marked block in `AGENTS.md` under the word budget in `tests/wrappers.test.js`.
 - **Flow changes:** if a wrapper writes new values to `STATE.md` or the blueprint, update the router lines in the marked block of `AGENTS.md`, and check that no command can reach a dead end.
-- **Gates:** a wrapper never ticks a task or writes a receipt itself. It runs `handoff`, `task`, or `log` from `bin/flow.js`. If you add a step, change `pipelines` in `registry.json`, the step table in the wrapper, and the proof in `bin/flow.js` together.
+- **Gates:** a wrapper never ticks a task, writes a receipt, writes `Test Status`, or commits for the user. It runs `handoff`, `task`, `test`, or `ship` from `bin/flow.js`, `bin/testgate.js`, and `bin/shipgate.js`. If you add a step, change `pipelines` in `registry.json`, the step table in the wrapper, and the proof in the gate together.
+- **Decision briefs:** every wrapper carries the same `## Decision briefs` section. It routes obvious fixes to a silent fix and everything subjective, high-risk, or hard to reverse to `ask` (exactly 3 options, one recommended) and `decide` in `bin/ask.js`. Only the `--skill` name and the examples in the table differ, so change all five together. `tests/wrappers.test.js` checks it.
+- **Tools:** a skill that needs a CLI declares it under `prerequisites` in `registry.json`. Add `autoInstall`, `install`, and `postInstall` when astack can set it up, so `init` and `update` install it and `doctor` checks it.
 
 ## Checks
 

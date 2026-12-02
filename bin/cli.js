@@ -193,6 +193,8 @@ function syncSource(name, source, skillNames) {
     if (!Array.isArray(paths)) throw new Error(`Missing ${name}/${skill} in registry`);
     return paths;
   }).map(candidate => {
+    // "." is a skill whose SKILL.md sits at the repo root.
+    if (candidate === '.') return '/*';
     if (!candidate || path.isAbsolute(candidate) || candidate.split('/').some(part => !part || part === '.' || part === '..')) {
       throw new Error(`Invalid candidate path: ${candidate}`);
     }
@@ -379,11 +381,14 @@ function bashExecutable() {
 function checkPrerequisite(check) {
   const fix = check.fix || '';
   if (check.type === 'command') {
-    const result = spawnSync(check.command, check.args || [], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: check.timeoutMs || 10_000
-    });
+    const options = { encoding: 'utf8', windowsHide: true, timeout: check.timeoutMs || 10_000 };
+    let result = spawnSync(check.command, check.args || [], options);
+    let missing = result.error?.code === 'ENOENT';
+    if (missing && process.platform === 'win32') {
+      // npm installs a .cmd shim on Windows, and spawn cannot start one without a shell.
+      result = spawnSync([check.command, ...(check.args || [])].join(' '), { ...options, shell: true });
+      missing = result.status !== 0;
+    }
     const passed = !result.error && result.status === 0;
     const detail = passed
       ? firstOutputLine(result) || 'command completed successfully'
@@ -391,7 +396,7 @@ function checkPrerequisite(check) {
     return {
       status: diagnosticStatus(check, passed),
       result: detail,
-      fix: passed ? '' : result.error?.code === 'ENOENT' && check.install ? check.install : fix
+      fix: passed ? '' : missing && check.install ? check.install : fix
     };
   }
 
@@ -421,7 +426,88 @@ function checkPrerequisite(check) {
     return { status: diagnosticStatus(check, passed), result: detail, fix: passed ? '' : fix };
   }
 
+  // A launcher inside an upstream checkout, such as Impeccable's. Its first run may download and verify its own engine.
+  if (check.type === 'source-command') {
+    const target = path.join(store, 'src', safeName(check.source), process.platform === 'win32' ? check.windows : check.posix);
+    if (!exists(target)) return { status: diagnosticStatus(check, false), result: `not found: ${target}`, fix };
+    const command = `${process.platform === 'win32' ? '' : 'sh '}"${target}" ${(check.args || []).join(' ')}`.trim();
+    const result = spawnSync(command, { shell: true, encoding: 'utf8', windowsHide: true, timeout: check.timeoutMs || 180_000 });
+    const passed = !result.error && result.status === 0 && (!check.expect || (result.stdout || '').includes(check.expect));
+    const detail = passed
+      ? firstOutputLine(result) || 'check completed successfully'
+      : result.error ? result.error.message : firstOutputLine(result) || `exited with code ${result.status}`;
+    return { status: diagnosticStatus(check, passed), result: detail, fix: passed ? '' : fix };
+  }
+
   throw new Error(`Unknown prerequisite check type: ${check.type}`);
+}
+
+// Runs an upstream's own ./setup from a full checkout. gstack's skills call helper scripts that only its setup installs.
+// On Windows a rename can fail while an editor or scanner holds the target folder, which stops setup after the runtime is in
+// place, so a failed run counts as done once the probe passes. Otherwise it is retried, because setup is idempotent.
+// COPILOT_HOME is removed because gstack's setup refuses to run when it is set.
+function runSetup(spec, check) {
+  const dir = resolveHomePath(spec.dir);
+  if (!exists(path.join(dir, 'setup'))) {
+    if (exists(dir) && fs.readdirSync(dir).length) {
+      console.log(`Tools: ${dir} is not a checkout of ${spec.repo}, so its setup was not run.`);
+      return;
+    }
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    console.log(`Tools: cloning ${spec.repo} to ${dir}`);
+    const clone = spawnSync('git', ['clone', '--quiet', '--single-branch', '--depth', '1', spec.repo, dir], { encoding: 'utf8', windowsHide: true, timeout: 600_000 });
+    if (clone.error || clone.status !== 0) {
+      console.log(`Tools: git clone failed: ${clone.error ? clone.error.message : firstOutputLine(clone) || `exit ${clone.status}`}`);
+      return;
+    }
+  }
+  const env = { ...process.env };
+  delete env.COPILOT_HOME;
+  for (let attempt = 1; attempt <= (spec.attempts || 1); attempt++) {
+    console.log(`Tools: running ./setup ${spec.args.join(' ')} in ${dir}${attempt > 1 ? ` (attempt ${attempt})` : ' (the first run can take several minutes)'}`);
+    const result = spawnSync(bashExecutable(), ['./setup', ...spec.args], { cwd: dir, env, encoding: 'utf8', windowsHide: true, timeout: 900_000, maxBuffer: 256 * 1024 * 1024 });
+    if (!result.error && result.status === 0) return;
+    const tail = `${result.stdout || ''}\n${result.stderr || ''}`.split(/\r?\n/).filter(line => line.trim()).slice(-3).join(' | ');
+    console.log(`Tools: ./setup failed: ${result.error ? result.error.message : tail || `exit ${result.status}`}`);
+    if (checkPrerequisite(check).status === 'PASS') {
+      console.log(`Tools: ./setup stopped early, but ${check.name} is in place. Run ./setup again in ${dir} to finish the rest.`);
+      return;
+    }
+  }
+}
+
+// Installs the tools that a selected skill needs and astack can set up itself. A failure only warns, because doctor
+// reports the same gap and a missing browser tool must not block the skills that need no browser.
+function installTools(sourceSkills, { skip }) {
+  for (const [sourceName] of sourceSkills) {
+    for (const check of registry.sources[sourceName].prerequisites) {
+      if (!check.autoInstall) continue;
+      if (checkPrerequisite(check).status === 'PASS') {
+        console.log(`Tools: ${check.name} is ready.`);
+        continue;
+      }
+      if (skip) {
+        const hint = check.install || (check.setup && check.fix);
+        console.log(`Tools: ${check.name} is missing and was not installed (--no-tools).${hint ? ` Install it with: ${hint}` : ''}`);
+        continue;
+      }
+      if (check.setup) runSetup(check.setup, check);
+      else if (check.install) {
+        for (const command of [check.install, ...(check.postInstall || [])]) {
+          console.log(`Tools: running ${command}`);
+          const result = spawnSync(command, { shell: true, encoding: 'utf8', windowsHide: true, cwd: store, timeout: 600_000 });
+          if (result.error || result.status !== 0) {
+            console.log(`Tools: ${command} failed: ${result.error ? result.error.message : firstOutputLine(result) || `exit ${result.status}`}`);
+            break;
+          }
+        }
+      }
+      const after = checkPrerequisite(check);
+      console.log(after.status === 'PASS'
+        ? `Tools: ${check.name} installed (${after.result}).`
+        : `Tools: ${check.name} is still missing (${after.result}). ${after.fix || check.install || ''}`.trim());
+    }
+  }
 }
 
 function printDiagnostics(diagnostics) {
@@ -446,7 +532,7 @@ function installPackageCopy() {
   }
 }
 
-function install(commands, { hooks: enableHooks = false, skills: extra = [] } = {}) {
+function install(commands, { hooks: enableHooks = false, skills: extra = [], tools = true } = {}) {
   for (const dir of [store, path.join(store, 'src'), path.join(store, 'skills'), path.join(store, 'pkg')]) {
     if (exists(dir) && fs.lstatSync(dir).isSymbolicLink()) throw new Error(`Refusing to use symlinked store path: ${dir}`);
   }
@@ -460,6 +546,7 @@ function install(commands, { hooks: enableHooks = false, skills: extra = [] } = 
     const selected = sourceSkills.get(name);
     if (selected) syncSource(name, registry.sources[name], selected);
   }
+  installTools(sourceSkills, { skip: !tools || Boolean(process.env.ASTACK_NO_TOOLS) });
   const skills = resolvedSkills(commands, extra);
   const block = instructionBlock(commands);
   const changes = instructions(block);
@@ -613,10 +700,56 @@ function doctor({ selection = readSelection(), includePrerequisites = true, deta
   if (counts.MISSING) throw new Error(`Doctor found ${counts.MISSING} missing check(s)`);
 }
 
-function uninstall() {
+// `uninstall --all` removes what installTools set up. It is opt-in because a tool can predate astack or serve other projects.
+// Checkouts are validated first, so a modified one stops the run before anything is removed.
+function toolRemovals() {
+  const removals = [];
+  for (const source of Object.values(registry.sources)) {
+    for (const check of source.prerequisites) {
+      if (!check.autoInstall) continue;
+      const checkout = check.setup && resolveHomePath(check.setup.dir);
+      if (checkout && exists(checkout)) {
+        if (fs.lstatSync(checkout).isSymbolicLink() || !exists(path.join(checkout, '.git'))) {
+          throw new Error(`Refusing to delete non-checkout tool directory: ${checkout}`);
+        }
+        checkClean(checkout);
+      }
+      removals.push({ check, checkout: checkout && exists(checkout) ? checkout : null });
+    }
+  }
+  return removals;
+}
+
+function removeTools(removals) {
+  const env = { ...process.env };
+  delete env.COPILOT_HOME;
+  for (const { check, checkout } of removals) {
+    const step = (file, args, options) => {
+      const result = spawnSync(file, args, { stdio: 'inherit', windowsHide: true, timeout: 600_000, ...options });
+      if (result.error || result.status !== 0) {
+        throw new Error(`Removing ${check.name} failed: ${result.error ? result.error.message : `exit ${result.status}`}. astack is still installed; fix this and run uninstall --all again.`);
+      }
+    };
+    if (check.uninstall && checkPrerequisite(check).status === 'PASS') {
+      console.log(`Tools: running ${check.uninstall}`);
+      step(check.uninstall, [], { shell: true, cwd: home });
+    }
+    const [script, ...args] = check.setup?.uninstall || [];
+    if (checkout && script && exists(path.join(checkout, script))) {
+      console.log(`Tools: running ${script} in ${checkout}`);
+      // Run outside any project, because the script also cleans per-project state in the current git repository.
+      step(bashExecutable(), [path.join(checkout, script).replace(/\\/g, '/'), ...args], { cwd: os.tmpdir(), env });
+    }
+    if (checkout) fs.rmSync(checkout, { recursive: true, force: true });
+    for (const file of check.remove || []) fs.rmSync(resolveHomePath(file), { recursive: true, force: true });
+  }
+}
+
+function uninstall({ all = false } = {}) {
   const names = new Set([...previousNames(), ...wrappers, ...Object.values(registry.sources).flatMap(source => Object.keys(source.skills)),
     'frontend-design', 'polish', 'critique', 'deslop']);
   const changes = instructions('');
+  const removals = all ? toolRemovals() : [];
   if (exists(store) && fs.lstatSync(store).isSymbolicLink()) throw new Error(`Refusing to remove symlinked store: ${store}`);
   const sources = path.join(store, 'src');
   if (exists(sources) && fs.lstatSync(sources).isSymbolicLink()) throw new Error(`Refusing to remove symlinked sources: ${sources}`);
@@ -629,6 +762,8 @@ function uninstall() {
     }
     checkClean(dir);
   }
+  // Tools go first: if one fails, astack stays installed and the same command can run again.
+  removeTools(removals);
   for (const dir of skillDirs) {
     for (const name of names) {
       const dest = path.join(dir, safeName(name));
@@ -639,6 +774,9 @@ function uninstall() {
   writeInstructions(changes);
   if (exists(store)) fs.rmSync(store, { recursive: true });
   console.log('Uninstalled astack.');
+  console.log(all
+    ? 'Kept: .astack/ folders inside your projects. Delete them by hand if you want them gone.'
+    : 'Kept: tools astack installed (agent-browser, gstack runtime) and .astack/ folders inside your projects. Run "uninstall --all" to remove the tools too.');
 }
 
 function initializeProjectState(projectDir = process.cwd()) {
@@ -891,6 +1029,7 @@ function parseSelectionArgs(args) {
 
 function parseInstallArgs(args) {
   let hooks = false;
+  let tools = true;
   let skills = null;
   const selectionArgs = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -898,6 +1037,8 @@ function parseInstallArgs(args) {
     if (argument === '--hooks') {
       if (hooks) throw new Error('--hooks may be specified once');
       hooks = true;
+    } else if (argument === '--no-tools') {
+      tools = false;
     } else if (argument === '--with' || argument.startsWith('--with=')) {
       if (skills) throw new Error('--with may be specified once');
       const value = argument === '--with' ? args[index += 1] : argument.slice('--with='.length);
@@ -907,52 +1048,59 @@ function parseInstallArgs(args) {
       selectionArgs.push(argument);
     }
   }
-  return { commands: parseSelectionArgs(selectionArgs), skills, hooks };
+  return { commands: parseSelectionArgs(selectionArgs), skills, hooks, tools };
 }
 
 function helpText() {
   return [
-    'Usage: astack [init] [--only <commands> | --skip <commands>] [--with <skills>] [--hooks]',
-    '       astack update [--only <commands> | --skip <commands>] [--with <skills>] [--hooks]',
+    'Usage: astack [init] [--only <commands> | --skip <commands>] [--with <skills>] [--hooks] [--no-tools]',
+    '       astack update [--only <commands> | --skip <commands>] [--with <skills>] [--hooks] [--no-tools]',
     '       astack doctor [--links-only]',
     '       astack check',
     '       astack state',
     '       astack checkpoint',
     '       astack guard [command]',
     '       astack handoff <start [--mode fast]|next|done <skill> --artifact <path>|skip <skill> --reason <text>|finish|verify>',
-    '       astack task <red N|done N|verify>',
+    '       astack task <red N|done N|verify|reads>',
+    '       astack test <start|run <id> [-- <command>]|note <id> <path> --result pass|fail|unproven <id> --reason <text>|add <id> <label>|scan|finish|route <build|ideation> --reason <text>|verify|status>',
+    '       astack ship <start|docs|todos|audit|pr|approve|deliver|finish|status>',
+    '       astack ask --skill <command> --title <t> --why <w> --stakes <s> --a <o> --b <o> --c <o> --rec <a|b|c> --because <r>',
+    '       astack decide <id> --choice <a|b|c> --reply "<the user\'s words>" | astack concerns',
     '       astack log <phase> <decision> <why> <evidence> <result> | astack log --start <command>',
     '       astack rollback | undo',
-    '       astack uninstall',
+    '       astack uninstall [--all]',
     '',
     `Workflow commands: ${wrappers.join(', ')}`,
     `Skills for --with: ${upstreamSkillNames().join(', ')}`,
     'Selection applies to init/update; update and doctor reuse ~/.astack/selection.json by default.',
     '--with also installs the listed upstream skills as their own commands, such as /plan-ceo-review.',
-    'init --hooks installs optional Claude Code and Cursor guard hooks.'
+    'init and update also install the tools that selected skills need, such as the agent-browser CLI and gstack\'s runtime (gstack\'s own ./setup, run from ~/gstack). --no-tools (or ASTACK_NO_TOOLS=1) skips that.',
+    'init --hooks installs optional Claude Code and Cursor guard hooks.',
+    'uninstall removes astack\'s links, instruction blocks, hooks and ~/.astack. --all also removes the tools init installed: the agent-browser CLI and browser, and gstack\'s runtime and ~/gstack checkout.'
   ].join('\n');
 }
 
 function main() {
   const args = process.argv.slice(2);
-  if (args.includes('--help') || args.includes('-h')) {
+  // A gate command may carry a user command that contains --help or -h, so only the other commands print help.
+  if (!['handoff', 'task', 'test', 'ship', 'ask', 'decide', 'concerns', 'log'].includes(args[0]) && (args.includes('--help') || args.includes('-h'))) {
     console.log(helpText());
     return;
   }
 
-  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'checkpoint', 'guard', 'rollback', 'undo', 'uninstall', 'handoff', 'task', 'log']);
+  const commands = new Set(['init', 'update', 'doctor', 'check', 'state', 'checkpoint', 'guard', 'rollback', 'undo', 'uninstall', 'handoff', 'task', 'test', 'ship', 'ask', 'decide', 'concerns', 'log']);
   let command = 'init';
   if (args.length && commands.has(args[0])) {
     command = args.shift();
   } else if (args.length && !args[0].startsWith('-')) {
-    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, checkpoint, guard, handoff, task, log, rollback, or uninstall.`);
+    throw new Error(`Unknown command: ${args[0]}. Use init, update, doctor, check, state, checkpoint, guard, handoff, task, test, ship, ask, decide, concerns, log, rollback, or uninstall.`);
   }
 
   if (command === 'init' || command === 'update') {
     const parsed = parseInstallArgs(args);
     // Read the saved selection only when a flag is missing, so a bad selection.json can still be replaced.
     const saved = () => (command === 'update' ? readSelection() : { commands: [...wrappers], skills: [] });
-    install(parsed.commands || saved().commands, { hooks: parsed.hooks, skills: parsed.skills || saved().skills });
+    install(parsed.commands || saved().commands, { hooks: parsed.hooks, skills: parsed.skills || saved().skills, tools: parsed.tools });
   } else if (command === 'doctor') {
     const linksOnly = args.length === 1 && args[0] === '--links-only';
     if (args.length && !linksOnly) throw new Error('Unexpected argument for doctor');
@@ -978,14 +1126,14 @@ function main() {
   } else if (command === 'rollback' || command === 'undo') {
     if (args.length) throw new Error('Unexpected arguments');
     rollback();
-  } else if (command === 'handoff' || command === 'task' || command === 'log') {
+  } else if (['handoff', 'task', 'test', 'ship', 'ask', 'decide', 'concerns', 'log'].includes(command)) {
     // Loaded only here so the install and doctor commands never depend on it.
     const result = require('./flow').run(command, args, { projectDir: process.cwd(), registry });
     for (const line of result.lines) console.log(line);
     if (!result.ok) process.exitCode = 1;
   } else if (command === 'uninstall') {
-    if (args.length) throw new Error('Unexpected arguments');
-    uninstall();
+    if (args.some(argument => argument !== '--all')) throw new Error('Unexpected arguments');
+    uninstall({ all: args.length > 0 });
   }
 }
 

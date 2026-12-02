@@ -86,6 +86,8 @@ test('handoff refuses out-of-order steps, weak proofs, and unreasoned skips, and
   assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Task 1 is missing Type/);
   write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/missing.md`', task(1, '`a.js`', 'feature', 'node a.js')));
   assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /do not exist: docs\/designs\/missing\.md/);
+  write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/x.md`', task(1, '`a.js`', 'feature', 'node a.js')));
+  assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Source docs does not list docs\/reviews\/x-eng-review\.md/);
   write('.astack/blueprint.md', blueprint(docs, task(1, '`a.js`', 'feature', 'node a.js')));
   astack(['handoff', 'done', 'writing-plans']);
 
@@ -120,12 +122,89 @@ test('handoff fast mode starts at autoplan, an open run resumes, and a finished 
   assert.match(fs.readFileSync(path.join(dir, '.astack', 'ideation', 'run.md'), 'utf8'), /Status: OPEN/);
 });
 
+test('handoff rejects a blueprint that was already there when ideation started, so writing-plans must write a new one', t => {
+  const { astack, write } = project(t);
+  write('docs/reviews/auto.md', report('NO UNRESOLVED DECISIONS'));
+  write('.astack/blueprint.md', blueprint('- Review: `docs/reviews/auto.md`', task(1, '`a.js`', 'fix', 'node a.js')));
+  astack(['handoff', 'start', '--mode', 'fast']);
+  astack(['handoff', 'done', 'autoplan', '--artifact', 'docs/reviews/auto.md']);
+  astack(['handoff', 'skip', 'grill-me', '--reason', 'none']);
+  astack(['handoff', 'skip', 'find-docs', '--reason', 'none']);
+  assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /is the blueprint from before this ideation run/);
+  write('.astack/blueprint.md', blueprint('- Review: `docs/reviews/auto.md`', task(2, '`a.js`', 'fix', 'node a.js')));
+  astack(['handoff', 'done', 'writing-plans']);
+});
+
 test('handoff verify passes on the small-fix route, where /start wrote the blueprint and no ideation ran', t => {
   const { astack } = project(t);
   assert.match(astack(['handoff', 'verify']), /small-fix route/);
 });
 
 const GATE = "process.exit(require('fs').existsSync('impl.txt') ? 0 : 1);\n";
+
+test('task red refuses until /build has read the ideation documents, and refuses again when one changed after the read', t => {
+  const { astack, write } = project(t);
+  write('gate.js', GATE);
+  write('docs/designs/x.md', design('APPROVED'));
+  write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/x.md`', task(1, '`impl.txt`', 'feature', 'node gate.js')));
+
+  assert.match(astack(['task', 'red', '1'], 1), /has not recorded reading the ideation documents/);
+  astack(['task', 'reads']);
+  write('docs/designs/x.md', `${design('APPROVED')}\nedited after the read\n`);
+  assert.match(astack(['task', 'red', '1'], 1), /docs\/designs\/x\.md changed after it was read/);
+  astack(['task', 'reads']);
+  assert.match(astack(['task', 'red', '1']), /red recorded \(exit 1\)/);
+});
+
+test('handoff verify: ticking a task box is not an edit to the blueprint, but changing a task is; a missing doc says how to fix it', t => {
+  const { astack, write, text } = project(t);
+  write('gate.js', GATE);
+  write('docs/reviews/auto.md', report('NO UNRESOLVED DECISIONS'));
+  astack(['handoff', 'start', '--mode', 'fast']);
+  astack(['handoff', 'done', 'autoplan', '--artifact', 'docs/reviews/auto.md']);
+  astack(['handoff', 'skip', 'grill-me', '--reason', 'none']);
+  astack(['handoff', 'skip', 'find-docs', '--reason', 'none']);
+  write('.astack/blueprint.md', blueprint('- Review: `docs/reviews/auto.md`', [
+    task(1, '`impl.txt` `gate.js`', 'feature', 'node gate.js'),
+    task(2, '`impl.txt`', 'fix', 'node gate.js')
+  ].join('\n')));
+  astack(['handoff', 'done', 'writing-plans']);
+  astack(['handoff', 'finish']);
+
+  astack(['task', 'reads']);
+  astack(['task', 'red', '1']);
+  write('impl.txt', 'built\n');
+  astack(['task', 'done', '1']);
+  const verified = astack(['handoff', 'verify']);
+  assert.doesNotMatch(verified, /Changed since ideation/);
+  assert.match(verified, /Read: docs\/reviews\/auto\.md/);
+
+  write('.astack/blueprint.md', text('.astack/blueprint.md').replace('do 2', 'do something else'));
+  assert.match(astack(['handoff', 'verify']), /Changed since ideation: \.astack\/blueprint\.md \(writing-plans\)/);
+
+  // build still gets the receipt's doc after the blueprint stops listing it
+  write('.astack/blueprint.md', text('.astack/blueprint.md').replace('docs/reviews/auto.md', 'Receipt Details'));
+  const failed = astack(['handoff', 'verify'], 1);
+  assert.match(failed, /Missing: source doc Receipt Details does not exist.*save it under docs\//);
+  assert.match(failed, /Read: docs\/reviews\/auto\.md/);
+});
+
+test('task numbers restart in every blueprint, so rows from an earlier ideation run cannot satisfy or poison the new one', t => {
+  const { astack, write } = project(t);
+  write('gate.js', GATE);
+  write('docs/designs/x.md', design('APPROVED'));
+  astack(['log', 'build', 'Task 1 red', 'old run', 'node gate.js', 'exit 1']);
+  astack(['log', 'build', 'Task 1 done: old slice', 'old run', 'node gate.js', 'exit 0']);
+  astack(['log', 'ideation', 'ideation run started in normal mode', 'new run', '.astack/ideation/run.md', 'open']);
+  write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/x.md`', task(1, '`impl.txt` `gate.js`', 'feature', 'node gate.js')));
+
+  assert.match(astack(['task', 'done', '1'], 1), /no failing run is recorded/);
+  astack(['task', 'reads']);
+  astack(['task', 'red', '1']);
+  write('impl.txt', 'built\n');
+  astack(['task', 'done', '1']);
+  assert.match(astack(['task', 'verify']), /Task verify passed/);
+});
 
 test('TDD is a hard rule: a task cannot be checked without a recorded failing run, and a passing Verify is not a red', t => {
   const { dir, astack, write, text } = project(t);
@@ -136,6 +215,7 @@ test('TDD is a hard rule: a task cannot be checked without a recorded failing ru
     task(2, '`impl.txt` `pass.js`', 'feature', 'node pass.js')
   ].join('\n')));
   write('docs/designs/x.md', design('APPROVED'));
+  astack(['task', 'reads']);
 
   const refused = astack(['task', 'done', '1'], 1);
   assert.match(refused, /no failing run is recorded/);
@@ -167,6 +247,7 @@ test('a red from a timeout-like or missing-command exit does not count, and chan
   write('missing.js', 'process.exit(127);\n');
   write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/x.md`', task(1, '`impl.txt`', 'fix', 'node missing.js')));
   write('docs/designs/x.md', design('APPROVED'));
+  astack(['task', 'reads']);
 
   assert.match(astack(['task', 'red', '1'], 1), /exit 127 is not a real failure/);
   assert.match(astack(['task', 'done', '1'], 1), /no failing run is recorded/);
@@ -187,6 +268,7 @@ test('a refactor cannot go red, so it needs a passing pin first, and --pin is re
     task(3, '`pass.js`', 'feature', 'node pass.js')
   ].join('\n')));
   write('docs/designs/x.md', design('APPROVED'));
+  astack(['task', 'reads']);
 
   assert.match(astack(['task', 'red', '1'], 1), /is a refactor\. Use: astack task red 1 --pin/);
   assert.match(astack(['task', 'red', '3', '--pin'], 1), /--pin is only for refactor tasks/);
@@ -205,6 +287,7 @@ test('task gate blocks unsafe Verify commands, and verify catches stray files an
     task(2, '`impl.txt`', 'fix', 'DROP TABLE users')
   ].join('\n')));
   write('docs/designs/x.md', design('APPROVED'));
+  astack(['task', 'reads']);
 
   assert.match(astack(['task', 'red', '2'], 1), /Guard blocked/);
   astack(['task', 'red', '1']);

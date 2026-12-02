@@ -17,6 +17,8 @@ const TASK_LINE = /^- \[( |x)\] \*\*Task (\d+):\*\*\s*(.*)$/;
 const exists = file => fs.existsSync(file);
 const read = file => fs.readFileSync(file, 'utf8');
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+// /build ticks task boxes in the blueprint. A tick is progress, not an edit, so receipts hash the file with every box unticked.
+const artifactSha = file => crypto.createHash('sha256').update(read(file).replace(/^- \[x\] (\*\*Task \d+:\*\*)/gm, '- [ ] $1')).digest('hex');
 const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 const posix = file => file.split(path.sep).join('/');
 const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
@@ -182,7 +184,7 @@ const proofs = {
     return { status: 'DONE', open: 'None', decision: oneLine(found[1]).slice(0, 200) };
   },
 
-  blueprint(text, step, { projectDir }) {
+  blueprint(text, step, { projectDir, run }) {
     const tasks = parseBlueprint(text);
     if (!tasks.length) throw new Error('the blueprint has no "- [ ] **Task N:**" lines');
     if (!tasks.some(task => !task.done)) throw new Error('the blueprint has no open task');
@@ -194,6 +196,9 @@ const proofs = {
     if (!docs || !docs.length) throw new Error('the blueprint needs a "## Source docs" section that lists each ideation document in backticks');
     const absent = docs.filter(doc => !exists(resolveDoc(projectDir, doc)));
     if (absent.length) throw new Error(`Source docs lists files that do not exist: ${absent.join(', ')}`);
+    const listed = docs.map(doc => resolveDoc(projectDir, doc));
+    const unlisted = run ? receiptDocs(projectDir, run).filter(doc => !listed.includes(resolveDoc(projectDir, doc))) : [];
+    if (unlisted.length) throw new Error(`Source docs does not list ${unlisted.join(', ')}. /build reads these files, not the chat, so list every ideation document`);
     return { status: 'DONE', open: 'None', decision: `${tasks.length} tasks, ${docs.length} source docs` };
   }
 };
@@ -218,6 +223,12 @@ function loadRun(projectDir) {
   return { ...run, steps: (run.Steps || '').split(',').filter(Boolean) };
 }
 
+// A blueprint that already exists when a run starts belongs to an earlier plan, so the run must replace it.
+function blueprintHash(projectDir) {
+  const file = path.join(projectDir, '.astack', 'blueprint.md');
+  return exists(file) ? sha256(file) : 'none';
+}
+
 function receiptFile(projectDir, run, skill) {
   const index = run.steps.indexOf(skill) + 1;
   return path.join(ideationDir(projectDir), `${String(index).padStart(2, '0')}-${skill}.md`);
@@ -227,6 +238,49 @@ function receipts(projectDir, run) {
   return run.steps.map(skill => {
     const file = receiptFile(projectDir, run, skill);
     return { skill, file, data: exists(file) ? parseKV(read(file)) : null };
+  });
+}
+
+// Every document the steps recorded, as each receipt shows it, except the blueprint itself.
+function receiptDocs(projectDir, run) {
+  const blueprint = path.join(projectDir, '.astack', 'blueprint.md');
+  const docs = receipts(projectDir, run).flatMap(entry => (entry.data ? [entry.data.Artifact, entry.data['Design Doc']] : [])).filter(Boolean);
+  return [...new Set(docs)].filter(doc => resolveDoc(projectDir, doc) !== blueprint);
+}
+
+// What /build must read: the receipts' documents plus the blueprint's Source docs, so a doc the blueprint forgot is still found.
+function buildDocs(projectDir, run) {
+  const blueprint = path.join(projectDir, '.astack', 'blueprint.md');
+  const listed = exists(blueprint) ? sourceDocs(read(blueprint)) || [] : [];
+  const docs = new Map([...(run ? receiptDocs(projectDir, run) : []), ...listed].map(doc => [resolveDoc(projectDir, doc), doc]));
+  return [...docs].filter(([full]) => exists(full)).map(([full, doc]) => ({ doc, full, key: posix(path.relative(projectDir, full)) }));
+}
+
+function docsToRead(projectDir, run) {
+  return buildDocs(projectDir, run).map(item => `Read: ${item.doc}`);
+}
+
+// /build records a hash of each document it read. task red refuses until every document has a matching hash, so a
+// document that was never read, or changed after the read, cannot start a task.
+function readsFile(projectDir) {
+  return path.join(projectDir, '.astack', 'build-reads.tsv');
+}
+
+function recordReads(projectDir) {
+  const docs = buildDocs(projectDir, loadRun(projectDir));
+  const rows = docs.map(item => `${item.key}\t${sha256(item.full)}`);
+  fs.writeFileSync(readsFile(projectDir), ['doc\tsha256', ...rows].join('\n') + '\n');
+  return docs.length;
+}
+
+function readProblems(projectDir) {
+  const file = readsFile(projectDir);
+  if (!exists(file)) return ['Build has not recorded reading the ideation documents. Read each Read: document, then run: astack task reads'];
+  const recorded = new Map(read(file).split(/\r?\n/).slice(1).filter(Boolean).map(line => line.split('\t')));
+  return buildDocs(projectDir, loadRun(projectDir)).flatMap(({ key, full }) => {
+    if (!recorded.has(key)) return [`${key} was not read. Read it, then run: astack task reads`];
+    if (recorded.get(key) !== sha256(full)) return [`${key} changed after it was read. Read it again, then run: astack task reads`];
+    return [];
   });
 }
 
@@ -311,14 +365,16 @@ function handoffCommand(args, { projectDir, registry }) {
     const mode = flags.mode || 'normal';
     const steps = pipelineFor(registry, mode).map(step => step.skill);
     fs.mkdirSync(ideationDir(projectDir), { recursive: true });
-    setKV(path.join(ideationDir(projectDir), 'run.md'), { Status: 'OPEN', Mode: mode, Started: now(), Steps: steps.join(',') });
+    setKV(path.join(ideationDir(projectDir), 'run.md'), {
+      Status: 'OPEN', Mode: mode, Started: now(), Steps: steps.join(','), 'Blueprint Before': blueprintHash(projectDir)
+    });
     logRow(projectDir, 'ideation', `ideation run started in ${mode} mode`, `steps: ${steps.join(', ')}`, '.astack/ideation/run.md', 'open');
     return { ok: true, lines: [`Started an ideation run (${mode} mode).`, ...describe(projectDir, loadRun(projectDir), registry)] };
   }
 
   const run = loadRun(projectDir);
   if (!run) {
-    if (sub === 'verify') return { ok: true, lines: ['Handoff: no ideation run, so this is the small-fix route. Nothing to verify.'] };
+    if (sub === 'verify') return { ok: true, lines: ['Handoff: no ideation run, so this is the small-fix route. Nothing to verify.', ...docsToRead(projectDir, null)] };
     throw new Error('No ideation run. Run: astack handoff start');
   }
 
@@ -348,9 +404,12 @@ function handoffCommand(args, { projectDir, registry }) {
     const given = flags.artifact || (step.proof === 'blueprint' ? '.astack/blueprint.md' : '');
     if (!given) throw new Error(`--artifact is required. Expected ${hints[step.proof]}`);
     const artifact = artifactPath(projectDir, given, flags.external);
+    if (step.proof === 'blueprint' && run['Blueprint Before'] && sha256(artifact.full) === run['Blueprint Before']) {
+      throw new Error(`${skill} is not done: ${given} is the blueprint from before this ideation run. writing-plans must write the new blueprint first, then run handoff done again`);
+    }
     let result;
     try {
-      result = proofs[step.proof](read(artifact.full), step, { projectDir });
+      result = proofs[step.proof](read(artifact.full), step, { projectDir, run });
     } catch (error) {
       throw new Error(`${skill} is not done: ${error.message}`);
     }
@@ -358,7 +417,7 @@ function handoffCommand(args, { projectDir, registry }) {
       ...header,
       Status: result.status,
       Artifact: artifact.shown,
-      'Artifact SHA256': sha256(artifact.full),
+      'Artifact SHA256': artifactSha(artifact.full),
       Decision: oneLine(flags.decision || result.decision || `${skill} recorded`),
       Open: oneLine(flags.open || result.open),
       Time: now()
@@ -385,7 +444,7 @@ function handoffCommand(args, { projectDir, registry }) {
     if (problems.errors.length) throw new Error(`Cannot finish: ${problems.errors.join('; ')}`);
     const blueprint = path.join(projectDir, '.astack', 'blueprint.md');
     try {
-      proofs.blueprint(exists(blueprint) ? read(blueprint) : '', null, { projectDir });
+      proofs.blueprint(exists(blueprint) ? read(blueprint) : '', null, { projectDir, run });
     } catch (error) {
       throw new Error(`Cannot finish: the blueprint no longer passes: ${error.message}`);
     }
@@ -413,8 +472,11 @@ function handoffCommand(args, { projectDir, registry }) {
   const blueprint = path.join(projectDir, '.astack', 'blueprint.md');
   if (exists(blueprint)) {
     const docs = sourceDocs(read(blueprint)) || [];
-    for (const doc of docs.filter(item => !exists(resolveDoc(projectDir, item)))) lines.push(`Missing: source doc ${doc}`);
+    for (const doc of docs.filter(item => !exists(resolveDoc(projectDir, item)))) {
+      lines.push(`Missing: source doc ${doc} does not exist. A pasted mockup or spec is chat, not a file: save it under docs/designs/ and list that path in ## Source docs, or remove it`);
+    }
   }
+  lines.push(...docsToRead(projectDir, run));
   const failed = lines.some(line => line.startsWith('Missing'));
   lines.push(failed ? 'Handoff: verify FAILED.' : `Handoff: verified ${run.steps.length} steps.`);
   return { ok: !failed, lines };
@@ -429,7 +491,7 @@ function checkReceipts(projectDir, run) {
     if (!data || !data.Artifact) continue;
     const full = resolveDoc(projectDir, data.Artifact);
     if (!exists(full)) errors.push(`${entry.skill} artifact ${data.Artifact}`);
-    else if (sha256(full) !== data['Artifact SHA256']) warnings.push(`${data.Artifact} (${entry.skill})`);
+    else if (artifactSha(full) !== data['Artifact SHA256']) warnings.push(`${data.Artifact} (${entry.skill})`);
   }
   return { errors, warnings };
 }
@@ -459,20 +521,30 @@ function redHelp(task) {
     : `Run: astack task red ${task.n}, before you change code. Verify must fail now and pass after your change. If no unit test can fail, write the closest executable check (a script or command) and point Verify at it.`;
 }
 
-function runVerify(projectDir, task) {
-  if (!task.verify) throw new Error(`Task ${task.n} has no Verify command`);
-  const blocked = guard.inspect({ command: task.verify });
-  if (blocked) throw new Error(`Guard blocked the Verify command of Task ${task.n}: ${blocked}`);
-  const result = spawnSync(task.verify, { shell: true, cwd: projectDir, encoding: 'utf8', timeout: 600000, windowsHide: true });
+function runCommand(projectDir, command, label) {
+  const blocked = guard.inspect({ command });
+  if (blocked) throw new Error(`Guard blocked the command of ${label}: ${blocked}`);
+  const result = spawnSync(command, { shell: true, cwd: projectDir, encoding: 'utf8', timeout: 600000, windowsHide: true });
   const code = result.status === null ? 124 : result.status;
   const tail = `${result.stdout || ''}${result.stderr || ''}`.trim().split(/\r?\n/).slice(-15);
   return { code, tail };
+}
+
+function runVerify(projectDir, task) {
+  if (!task.verify) throw new Error(`Task ${task.n} has no Verify command`);
+  return runCommand(projectDir, task.verify, `Task ${task.n}`);
 }
 
 function loadBlueprint(projectDir) {
   const file = path.join(projectDir, '.astack', 'blueprint.md');
   if (!exists(file)) throw new Error('.astack/blueprint.md is missing');
   return { file, text: read(file), tasks: parseBlueprint(read(file)) };
+}
+
+// Task numbers restart in every blueprint, so only rows after the last ideation row can belong to the current one.
+function buildRows(projectDir) {
+  const rows = readLog(projectDir);
+  return rows.slice(rows.map(row => row.phase).lastIndexOf('ideation') + 1);
 }
 
 function changedFiles(projectDir) {
@@ -499,11 +571,11 @@ function covers(pattern, file) {
 
 function taskCommand(args, { projectDir }) {
   const [sub, number, ...flags] = args;
-  if (!['red', 'done', 'verify'].includes(sub)) throw new Error('Usage: astack task <red|done|verify> [N] [--pin]');
+  if (!['red', 'done', 'verify', 'reads'].includes(sub)) throw new Error('Usage: astack task <red|done|verify|reads> [N] [--pin]');
   const { file, text, tasks } = loadBlueprint(projectDir);
 
   if (sub === 'verify') {
-    const rows = readLog(projectDir);
+    const rows = buildRows(projectDir);
     const lines = [];
     const problems = [];
     for (const task of tasks.filter(item => item.done)) {
@@ -526,10 +598,17 @@ function taskCommand(args, { projectDir }) {
     return { ok: !problems.length, lines };
   }
 
+  if (sub === 'reads') {
+    const count = recordReads(projectDir);
+    return { ok: true, lines: [`Build: recorded the hash of ${count} ideation document(s). task red checks them.`] };
+  }
+
   const task = tasks.find(item => item.n === Number(number));
   if (!task) throw new Error(`Task ${number} not found in the blueprint`);
 
   if (sub === 'red') {
+    const missing = readProblems(projectDir);
+    if (missing.length) return { ok: false, lines: missing };
     const pin = flags.includes('--pin');
     if (flags.some(flag => flag !== '--pin')) throw new Error(`Unexpected argument: ${flags.find(flag => flag !== '--pin')}`);
     if (pin !== (proofKind(task) === 'pin')) {
@@ -551,7 +630,7 @@ function taskCommand(args, { projectDir }) {
   }
 
   if (task.done) return { ok: true, lines: [`Task ${task.n} is already checked.`] };
-  if (!readLog(projectDir).some(row => isRed(row, task))) {
+  if (!buildRows(projectDir).some(row => isRed(row, task))) {
     logRow(projectDir, 'build', `Task ${task.n} refused`, 'no failing run recorded before the change', task.verify, 'no red');
     return { ok: false, lines: [`Task ${task.n} cannot be checked: no ${proofKind(task) === 'pin' ? 'passing pin' : 'failing run'} is recorded for this Verify command.`, redHelp(task)] };
   }
@@ -564,11 +643,27 @@ function taskCommand(args, { projectDir }) {
   return { ok: true, lines: [...tail, `Task ${task.n} checked: Verify exited 0.`] };
 }
 
+// Gate commands that change state refuse to run while a concern is open. Read-only commands and the concern commands never do.
+const MUTATES = {
+  handoff: ['start', 'done', 'skip', 'finish'],
+  task: ['red', 'done', 'reads'],
+  test: ['start', 'run', 'note', 'unproven', 'add', 'scan', 'finish', 'route'],
+  ship: ['start', 'docs', 'todos', 'audit', 'pr', 'approve', 'deliver', 'finish']
+};
+
 function run(command, args, context) {
+  // Loaded here, not at the top, because these modules require this one.
+  if (MUTATES[command] && MUTATES[command].includes(args[0])) require('./ask').assertNoOpen(context.projectDir);
   if (command === 'log') return logCommand(args, context);
   if (command === 'handoff') return handoffCommand(args, context);
   if (command === 'task') return taskCommand(args, context);
+  if (command === 'test') return require('./testgate').run(args, context);
+  if (command === 'ship') return require('./shipgate').run(args, context);
+  if (['ask', 'decide', 'concerns'].includes(command)) return require('./ask').run(command, args, context);
   throw new Error(`Unknown flow command: ${command}`);
 }
 
-module.exports = { run, parseBlueprint, sourceDocs, logRow, readLog, proofs, covers, TYPES };
+module.exports = {
+  run, parseBlueprint, sourceDocs, logRow, readLog, proofs, covers, TYPES,
+  parseKV, setKV, runCommand, changedFiles, resolveDoc, cell, sha256, now, posix, oneLine, taskCommand
+};

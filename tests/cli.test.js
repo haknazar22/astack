@@ -16,9 +16,9 @@ test('registry maps every workflow to registered upstream skills', () => {
   const upstreamSkills = new Set(Object.values(registry.sources).flatMap(source => Object.keys(source.skills)));
   assert.deepEqual(Object.keys(registry.commandSkills).sort(), [...wrappers].sort());
   assert.deepEqual(registry.precedence,
-    ['gstack', 'pstack', 'pocock', 'context7', 'superpowers', 'vercel-agent-skills', 'impeccable', 'agent-browser']);
+    ['gstack', 'pstack', 'pocock', 'context7', 'superpowers', 'vercel-agent-skills', 'impeccable', 'agent-browser', 'visual-explainer', 'humanizer']);
   assert.deepEqual(Object.keys(registry.sources).sort(),
-    ['agent-browser', 'context7', 'gstack', 'impeccable', 'pocock', 'pstack', 'superpowers', 'vercel-agent-skills']);
+    ['agent-browser', 'context7', 'gstack', 'humanizer', 'impeccable', 'pocock', 'pstack', 'superpowers', 'vercel-agent-skills', 'visual-explainer']);
   for (const [command, skills] of Object.entries(registry.commandSkills)) {
     assert.ok(Array.isArray(skills), `${command} must map to a skill list`);
     for (const skill of skills) assert.ok(upstreamSkills.has(skill), `${command} references unregistered skill ${skill}`);
@@ -43,14 +43,24 @@ test('workflows route only the requested background skills', () => {
     'no-comments', 'show-me-your-work', 'typescript-best-practices', 'statechart', 'benchmark-checklist', 'unslop', 'technical-writing']) {
     assert.ok(build.includes(name) && name in pstack, `/build must route the pstack skill ${name}`);
   }
-  for (const name of ['react-best-practices', 'impeccable', 'find-docs']) assert.ok(build.includes(name), name);
+  for (const name of ['react-best-practices', 'impeccable', 'find-docs', 'visual-explainer', 'humanizer']) assert.ok(build.includes(name), name);
+  assert.deepEqual(registry.sources['visual-explainer'].skills['visual-explainer'], ['plugins/visual-explainer']);
+  assert.deepEqual(registry.sources.humanizer.skills.humanizer, ['.']);
   // pstack rules win in /build, so the superpowers skills that overlap them stay out of its list.
   for (const name of ['test-driven-development', 'subagent-driven-development', 'systematic-debugging']) {
     assert.ok(!build.includes(name), `/build must not route ${name}`);
   }
 
   assert.deepEqual(registry.commandSkills.test,
-    ['create-verification-skill', 'systematic-debugging', 'benchmark-checklist', 'agent-browser', 'qa', 'critique']);
+    ['create-verification-skill', 'benchmark-checklist', 'agent-browser', 'qa-only', 'critique']);
+  // /test never fixes code, so it uses the report-only qa and leaves debugging to /build.
+  assert.ok(!registry.commandSkills.test.includes('qa') && !registry.commandSkills.test.includes('systematic-debugging'));
+  assert.deepEqual(registry.sources.gstack.skills['qa-only'], ['qa-only']);
+  const tools = Object.fromEntries(Object.entries(registry.sources).flatMap(([name, source]) => source.prerequisites.filter(item => item.autoInstall).map(item => [name, item])));
+  assert.equal(tools['agent-browser'].install, 'npm install -g agent-browser');
+  assert.deepEqual(tools['agent-browser'].postInstall, ['agent-browser install']);
+  assert.equal(tools.impeccable.type, 'source-command');
+  assert.equal(tools.impeccable.expect, 'impeccable-engine');
   assert.deepEqual(registry.commandSkills.ship,
     ['document-release', 'technical-writing', 'unslop', 'correct', 'poteto-mode', 'careful', 'gstack-ship']);
   assert.deepEqual(registry.sources.gstack.skills['document-release'], ['document-release']);
@@ -214,7 +224,7 @@ test('real registry, wrappers and AGENTS.md install together; every installed wr
   for (const wrapper of wrappers) {
     fs.copyFileSync(path.join(root, 'skills', wrapper, 'SKILL.md'), path.join(pkg, 'skills', wrapper, 'SKILL.md'));
   }
-  command('init');
+  command('init', 0, { ASTACK_NO_TOOLS: '1' });
   for (const dir of dirs) {
     const skills = path.join(home, dir, 'skills');
     assert.deepEqual(fs.readdirSync(skills).sort(), [...wrappers].sort());
@@ -469,6 +479,259 @@ test('selection flags reject invalid workflows and help documents supported opti
   assert.match(run(process.execPath, [cliPath, 'init', '--only', 'unknown'], 1).stderr, /Unknown workflow command/);
   assert.match(run(process.execPath, [cliPath, 'init', '--only', 'ideation', '--skip', 'test'], 1).stderr, /either --only or --skip/);
   assert.match(run(process.execPath, [cliPath, 'init', '--skip', 'start,ideation,build,test,ship'], 1).stderr, /At least one workflow command/);
+});
+
+test('init and update install the tools that selected skills need, honor --no-tools, and never fail when a tool cannot be installed', t => {
+  const work = path.join(os.tmpdir(), `astack-tools-${process.pid}-${Date.now()}`);
+  fs.mkdirSync(work, { recursive: true });
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const node = process.execPath;
+  const flag = path.join(work, 'tool.flag');
+  const counter = path.join(work, 'installs.txt');
+  const postFlag = path.join(work, 'post.flag');
+  const script = (name, body) => {
+    const file = path.join(work, name);
+    fs.writeFileSync(file, body);
+    return `"${node}" "${file}"`;
+  };
+  const install = script('install.js', `require('fs').appendFileSync(${JSON.stringify(counter)}, 'x'); require('fs').writeFileSync(${JSON.stringify(flag)}, 'ok');`);
+  const post = script('post.js', `require('fs').writeFileSync(${JSON.stringify(postFlag)}, 'ok');`);
+  const registry = {
+    precedence: ['tools'],
+    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    sources: {
+      tools: {
+        repo: '',
+        prerequisites: [
+          {
+            name: 'fake browser',
+            type: 'command',
+            command: node,
+            args: ['-e', `process.exit(require('fs').existsSync(${JSON.stringify(flag)}) ? 0 : 1)`],
+            autoInstall: true,
+            required: false,
+            install,
+            postInstall: [post],
+            fix: 'see docs'
+          },
+          {
+            name: 'broken tool',
+            type: 'command',
+            command: node,
+            args: ['-e', 'process.exit(1)'],
+            autoInstall: true,
+            required: false,
+            install: script('fail.js', 'process.exit(1);'),
+            fix: 'install it by hand'
+          },
+          {
+            name: 'Probe engine',
+            type: 'source-command',
+            source: 'tools',
+            windows: 'probe.cmd',
+            posix: 'probe.sh',
+            args: ['engine-probe'],
+            expect: 'impeccable-engine',
+            required: false,
+            fix: 'see docs'
+          }
+        ],
+        skills: { tooled: ['skills/tooled'] }
+      }
+    }
+  };
+  const { home, command } = fixture(t, registry);
+
+  const first = command('init', 0, {}, ['--only', 'build']).stdout;
+  assert.match(first, /Tools: running .*install\.js/);
+  assert.match(first, /Tools: fake browser installed/);
+  assert.match(first, /Tools: broken tool is still missing/);
+  assert.equal(fs.existsSync(flag), true);
+  assert.equal(fs.existsSync(postFlag), true, 'postInstall runs after install');
+  assert.equal(fs.readFileSync(counter, 'utf8'), 'x');
+
+  assert.match(command('update').stdout, /Tools: fake browser is ready/);
+  assert.equal(fs.readFileSync(counter, 'utf8'), 'x', 'a tool that is present is not installed again');
+
+  fs.rmSync(flag);
+  assert.match(command('update', 0, {}, ['--no-tools']).stdout, /Tools: fake browser is missing and was not installed \(--no-tools\)/);
+  assert.match(command('update', 0, { ASTACK_NO_TOOLS: '1' }).stdout, /was not installed/);
+  assert.equal(fs.existsSync(flag), false);
+  assert.equal(fs.readFileSync(counter, 'utf8'), 'x');
+  assert.match(command('update').stdout, /Tools: fake browser installed/);
+  assert.equal(fs.readFileSync(counter, 'utf8'), 'xx');
+
+  // A launcher inside the checkout is reported missing until it exists, then must print its expected handshake.
+  assert.match(command('doctor').stdout, /\[WARN\].*Probe engine.*not found/);
+  const checkout = path.join(home, '.astack', 'src', 'tools');
+  fs.writeFileSync(path.join(checkout, 'probe.cmd'), '@echo impeccable-engine 9\r\n');
+  fs.writeFileSync(path.join(checkout, 'probe.sh'), 'echo impeccable-engine 9\n');
+  assert.match(command('doctor').stdout, /\[PASS\].*Probe engine.*impeccable-engine 9/);
+});
+
+test('init and update clone an upstream, run its setup with retries and without COPILOT_HOME, and honor --no-tools', t => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'astack-setup-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const upstream = path.join(work, 'upstream');
+  fs.mkdirSync(upstream);
+  fs.writeFileSync(path.join(upstream, 'setup'), [
+    'echo "${COPILOT_HOME-unset}|$*" >> "$HOME/setup.log"',
+    'n=$(cat "$HOME/setup.count" 2>/dev/null || echo 0)',
+    'echo $((n+1)) > "$HOME/setup.count"',
+    '[ -f "$HOME/late-failure" ] && { mkdir -p "$HOME/rt/bin"; echo x > "$HOME/rt/bin/start"; echo "mv: Permission denied" >&2; exit 1; }',
+    '[ "$n" -ge 1 ] || { echo "mv: Permission denied" >&2; exit 1; }',
+    'mkdir -p "$HOME/rt/bin" && echo x > "$HOME/rt/bin/start"',
+    ''
+  ].join('\n'));
+  const git = (...args) => spawnSync('git', ['-C', upstream, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  git('init');
+  git('add', '.');
+  git('commit', '-m', 'fixture');
+  const registry = {
+    precedence: ['tools'],
+    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    sources: {
+      tools: {
+        repo: '',
+        prerequisites: [{
+          name: 'fake runtime',
+          type: 'file',
+          paths: ['~/rt/bin/start'],
+          autoInstall: true,
+          setup: { repo: upstream, dir: '~/upstream-checkout', args: ['--flag'], attempts: 2 },
+          required: true,
+          fix: 'run the upstream setup by hand'
+        }],
+        skills: { tooled: ['skills/tooled'] }
+      }
+    }
+  };
+  const { home, command } = fixture(t, registry);
+  const read = file => fs.readFileSync(path.join(home, file), 'utf8');
+
+  const first = command('init', 0, { COPILOT_HOME: path.join(home, '.copilot') }, ['--only', 'build']).stdout;
+  assert.match(first, /Tools: cloning /);
+  assert.match(first, /Tools: \.\/setup failed: mv: Permission denied/);
+  assert.match(first, /\(attempt 2\)/);
+  assert.match(first, /Tools: fake runtime installed/);
+  assert.equal(read('setup.log'), 'unset|--flag\nunset|--flag\n', 'every attempt runs without COPILOT_HOME');
+
+  assert.match(command('update').stdout, /Tools: fake runtime is ready/);
+  assert.equal(read('setup.count').trim(), '2', 'a runtime that is present is not set up again');
+
+  fs.rmSync(path.join(home, 'rt'), { recursive: true });
+  const skipped = command('update', 0, {}, ['--no-tools']).stdout;
+  assert.match(skipped, /Tools: fake runtime is missing and was not installed \(--no-tools\)\. Install it with: run the upstream setup by hand/);
+  assert.equal(read('setup.count').trim(), '2');
+
+  // A setup that exits 1 after the runtime is in place is accepted without a retry.
+  fs.writeFileSync(path.join(home, 'late-failure'), '');
+  const late = command('update').stdout;
+  assert.match(late, /Tools: \.\/setup stopped early, but fake runtime is in place/);
+  assert.doesNotMatch(late, /attempt 2/);
+  assert.equal(read('setup.count').trim(), '3');
+});
+
+test('uninstall keeps installed tools; uninstall --all removes them after checking checkouts are clean', t => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'astack-tools-'));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
+  const upstream = path.join(work, 'upstream');
+  fs.mkdirSync(path.join(upstream, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(upstream, 'setup'), 'mkdir -p "$HOME/rt/bin" && echo x > "$HOME/rt/bin/start"\n');
+  fs.writeFileSync(path.join(upstream, 'bin', 'remove'), 'echo "$*" > "$HOME/remove.log"; rm -rf "$HOME/rt"\n');
+  const git = (...args) => spawnSync('git', ['-C', upstream, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  git('init');
+  git('add', '.');
+  git('commit', '-m', 'fixture');
+  const flag = path.join(work, 'cli-flag');
+  const node = process.execPath;
+  const script = (name, body) => {
+    const file = path.join(work, name);
+    fs.writeFileSync(file, body);
+    return `"${node}" "${file}"`;
+  };
+  const registry = {
+    precedence: ['tools'],
+    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    sources: {
+      tools: {
+        repo: '',
+        prerequisites: [
+          {
+            name: 'fake runtime',
+            type: 'file',
+            paths: ['~/rt/bin/start'],
+            autoInstall: true,
+            setup: { repo: upstream, dir: '~/upstream-checkout', args: [], attempts: 1, uninstall: ['bin/remove', '--force'] },
+            required: true,
+            fix: 'run the upstream setup by hand'
+          },
+          {
+            name: 'fake cli',
+            type: 'command',
+            command: node,
+            args: ['-e', `process.exit(require('fs').existsSync(${JSON.stringify(flag)}) ? 0 : 1)`],
+            autoInstall: true,
+            required: false,
+            install: script('install.js', `require('fs').writeFileSync(${JSON.stringify(flag)}, 'ok');`),
+            uninstall: script('uninstall.js', `require('fs').rmSync(${JSON.stringify(flag)});`),
+            remove: ['~/browsers'],
+            fix: 'see docs'
+          }
+        ],
+        skills: { tooled: ['skills/tooled'] }
+      }
+    }
+  };
+  const { home, command } = fixture(t, registry);
+  const present = file => fs.existsSync(path.join(home, file));
+  const browsers = path.join(home, 'browsers');
+
+  command('init', 0, {}, ['--only', 'build']);
+  fs.mkdirSync(browsers);
+  assert.match(command('uninstall').stdout, /Kept: tools astack installed/);
+  assert.equal(present('.astack'), false);
+  assert.equal(present('upstream-checkout') && present('rt') && present('browsers') && fs.existsSync(flag), true, 'plain uninstall keeps tools');
+
+  command('init', 0, {}, ['--only', 'build']);
+  fs.writeFileSync(path.join(home, 'upstream-checkout', 'notes'), 'unsaved work');
+  assert.match(command('uninstall', 1, {}, ['--all']).stderr, /modified checkout/);
+  assert.equal(present('.astack') && present('rt'), true, 'a modified checkout stops uninstall --all before anything is removed');
+  fs.rmSync(path.join(home, 'upstream-checkout', 'notes'));
+
+  command('uninstall', 0, {}, ['--all']);
+  for (const file of ['.astack', 'upstream-checkout', 'rt', 'browsers']) assert.equal(present(file), false, file);
+  assert.equal(fs.existsSync(flag), false);
+  assert.match(fs.readFileSync(path.join(home, 'remove.log'), 'utf8'), /^--force/);
+  assert.match(command('uninstall', 1, {}, ['--bogus']).stderr, /Unexpected arguments/);
+});
+
+test('doctor finds a prerequisite that npm installs as a .cmd shim on Windows', { skip: process.platform !== 'win32' }, t => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'astack-shim-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(bin, 'shimtool.cmd'), '@echo shimtool 1.2.3\r\n');
+  const registry = {
+    precedence: ['tools'],
+    commandSkills: { start: [], ideation: [], build: ['tooled'], test: [], ship: [] },
+    sources: {
+      tools: {
+        repo: '',
+        prerequisites: [
+          { name: 'shim tool', type: 'command', command: 'shimtool', args: ['--version'], required: false, install: 'npm install -g shimtool', fix: 'see docs' },
+          { name: 'absent tool', type: 'command', command: 'no-such-tool-astack', args: ['--version'], required: false, install: 'npm install -g no-such-tool-astack', fix: 'see docs' }
+        ],
+        skills: { tooled: ['skills/tooled'] }
+      }
+    }
+  };
+  const { command } = fixture(t, registry);
+  const pathKey = Object.keys(process.env).find(key => key.toLowerCase() === 'path');
+  const env = { [pathKey]: `${bin}${path.delimiter}${process.env[pathKey]}` };
+  command('init', 0, env, ['--only', 'build', '--no-tools']);
+  const out = command('doctor', 0, env).stdout;
+  assert.match(out, /\[PASS\].*shim tool.*shimtool 1\.2\.3/);
+  // A command that does not exist still reports the install command as the fix.
+  assert.match(out, /\[WARN\].*absent tool.*Fix: npm install -g no-such-tool-astack/);
 });
 
 test('doctor reports prerequisite results, colors statuses, and supports links-only checks', t => {

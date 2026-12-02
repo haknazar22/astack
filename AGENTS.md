@@ -38,8 +38,11 @@ astack is a zero-dependency Node.js CLI plus five skill files. It links upstream
 | `registry.json` | Upstream repos, skill paths, which command loads which skill, and the `/ideation` step order under `pipelines`. |
 | `bin/cli.js` | The installer and CLI: `init`, `update`, `doctor`, `check`, `state`, `checkpoint`, `rollback`, `guard`, `uninstall`, plus the gate commands. |
 | `bin/flow.js` | The gates: `handoff` (the `/ideation` order and proofs), `task` (the `/build` Verify gate and scope check), and `log` (`.astack/decisions.tsv`). |
+| `bin/testgate.js` | The `/test` gate: required checks, who may write the verdict, the code fingerprint, and the test-file audit. |
+| `bin/shipgate.js` | The `/ship` gate: preflight, docs and PR text checks, the approval bound to the exact change, and the commit and push. |
+| `bin/ask.js` | The decision briefs: `ask` (exactly three options and a recommendation), `decide`, and the check that blocks gate commands while a concern is open. |
 | `bin/guard.js` | Optional hook that blocks secret writes and destructive commands. `task` also runs every `Verify:` command through it. |
-| `tests/` | `node --test tests/wrappers.test.js` takes 1 second. `node --test tests/flow.test.js` checks the gates. `npm test` runs everything. All tests must pass before every commit. |
+| `tests/` | `node --test tests/wrappers.test.js` takes 1 second. `node --test tests/flow.test.js tests/testgate.test.js tests/ship.test.js tests/ask.test.js` checks the gates. `npm test` runs everything. All tests must pass before every commit. |
 
 ## Rules for editing wrappers
 
@@ -51,4 +54,14 @@ AI models read the wrappers, so keep them simple.
 4. State files use plain `Key: value` lines such as `Test Status: PASS`. Do not add bold, bullets, or other markup there.
 5. If you change what a wrapper writes to `.astack/STATE.md` or `.astack/blueprint.md`, update the router lines in the block above.
 6. After every wrapper edit, run `node --test tests/wrappers.test.js`.
-7. Wrappers never tick a task, write a receipt, or edit `.astack/ideation/` by hand. They run `handoff`, `task`, and `log`. When you change a step, a proof, or a task field, change `bin/flow.js`, the `pipelines` in `registry.json`, and the wrapper together. `tests/wrappers.test.js` fails when they drift.
+7. Wrappers never tick a task, write a receipt, write `Test Status`, or edit `.astack/ideation/` by hand. They run `handoff`, `task`, `test`, `ship`, and `log`. When you change a step, a proof, or a task field, change `bin/flow.js`, `bin/testgate.js`, or `bin/shipgate.js`, the `pipelines` in `registry.json`, and the wrapper together. `tests/wrappers.test.js` fails when they drift.
+
+## Post-Task Visual Teach-Back & Humanizer Workflow
+After completing any code change, bug fix, or architectural refactor, run this 3-step teach-back sequence before finishing:
+
+1. **Generate Grounded Visual Graph:** Use the `visual-explainer` skill against the actual `git diff` to create a clear diagram/HTML visual showing what changed, why it changed, and how data or control flows between modified components.
+2. **Humanize Narrative Prose Only:** Apply the `humanizer` skill ONLY to the explanatory prose paragraphs to eliminate robotic phrasing, filler, and jargon.
+3. **Strict Identifier Lock (Anti-Drift Guardrail):**
+   - NEVER rename, paraphrase, or alter file paths, function/class names, variables, CLI commands, or diagram node IDs during humanization.
+   - Maintain a strict 1:1 match between every node label in the visual diagram and the code identifiers referenced in the text.
+   - End with a concise **"Key Mental Model"** takeaway explaining the root cause and fix pattern so the user learns how to solve similar issues independently.
