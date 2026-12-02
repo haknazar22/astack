@@ -49,3 +49,7 @@ The Windows CI leg runs the installer-shim test. Run it locally on Windows too:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/install.test.ps1
 ```
+
+## Commits
+
+Write each subject as what changed and why, such as `Route unproven test runs to /build`. Do not use one-word subjects such as `fix`, `fixed`, `udpated`, `commit`, or `fdsa`. Never commit `node_modules` or `.agents/skills`; `tests/wrappers.test.js` fails if git tracks them.

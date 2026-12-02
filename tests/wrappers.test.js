@@ -4,6 +4,7 @@
 // Run alone with: node --test tests/wrappers.test.js
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -324,4 +325,10 @@ test('instructions never point users at the unrelated npm package named astack',
   for (const file of files) {
     assert.doesNotMatch(read(file), /\bnpx\s+(?:--yes\s+|-y\s+)?astack\b/, `${file} must use npx github:haknazar22/astack`);
   }
+});
+
+test('git tracks no installed dependencies or vendored upstream skills', () => {
+  const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n');
+  const vendored = tracked.filter(file => /^(node_modules|\.agents\/skills)\//.test(file));
+  assert.deepEqual(vendored, [], 'astack never vendors third-party code (CONTRIBUTING.md); run git rm --cached on these');
 });
