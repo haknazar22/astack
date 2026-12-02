@@ -1,7 +1,7 @@
 {
   "name": "astack",
   "version": "1.0.0",
-  "description": "Zero-bloat multi-editor workflow router for VS Code, Codex, Cursor, and Claude Code.",
+  "description": "Plan, build test-first, and ship with one approval: a small workflow and CLI for AI coding agents in VS Code, Codex, Cursor, and Claude Code.",
   "bin": {
     "astack": "./bin/astack.js"
   },
