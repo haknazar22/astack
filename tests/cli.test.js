@@ -10,7 +10,7 @@ const fc = require('fast-check');
 
 const cli = path.resolve(__dirname, '..', 'bin', 'cli.js');
 const wrappers = ['plan', 'build', 'test', 'ship'];
-const dirs = ['.github', '.copilot', '.agents', '.cursor', '.claude'];
+const dirs = ['.github', '.copilot', '.agents', '.cursor', '.claude', path.join('.config', 'opencode')];
 
 test('registry maps every workflow to registered upstream skills', () => {
   const registry = require('../registry.json');
@@ -215,6 +215,29 @@ test('install, update, doctor and uninstall preserve unrelated content', t => {
   assert.equal(fs.existsSync(path.join(home, '.astack')), false);
   assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false);
   assert.equal(fs.existsSync(path.join(home, '.cursor', 'hooks.json')), false);
+});
+
+test('OpenCode gets slash commands that load the matching skill, and never replaces or removes user command files', t => {
+  const { home, command } = fixture(t);
+  const commands = path.join(home, '.config', 'opencode', 'commands');
+  fs.mkdirSync(commands, { recursive: true });
+  fs.writeFileSync(path.join(commands, 'build.md'), 'my build command');
+  assert.match(command('init', 1).stderr, /Refusing to replace non-astack path/);
+  assert.equal(fs.existsSync(path.join(commands, 'plan.md')), false);
+  fs.rmSync(path.join(commands, 'build.md'));
+
+  command('init');
+  const plan = fs.readFileSync(path.join(commands, 'plan.md'), 'utf8');
+  assert.match(plan, /Load the astack "plan" skill with the skill tool/);
+  assert.match(plan, /\$ARGUMENTS/);
+  assert.equal(fs.existsSync(path.join(home, '.config', 'opencode', 'skills', 'plan', 'SKILL.md')), true);
+  assert.match(fs.readFileSync(path.join(home, '.config', 'opencode', 'AGENTS.md'), 'utf8'), /- plan command/);
+  assert.equal(command('doctor').status, 0);
+
+  fs.writeFileSync(path.join(commands, 'build.md'), 'my build command');
+  command('uninstall');
+  assert.equal(fs.readFileSync(path.join(commands, 'build.md'), 'utf8'), 'my build command');
+  assert.equal(fs.existsSync(path.join(commands, 'plan.md')), false);
 });
 
 test('real registry, wrappers and AGENTS.md install together; every installed wrapper path exists', t => {

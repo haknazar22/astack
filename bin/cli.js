@@ -15,13 +15,19 @@ const registry = JSON.parse(fs.readFileSync(path.join(root, 'registry.json'), 'u
 const wrappers = ['plan', 'build', 'test', 'ship'];
 // Installs from before /start and /ideation became /plan still carry the old names in selection.json and --only.
 const legacyCommands = { start: 'plan', ideation: 'plan' };
-const skillDirs = ['.github', '.copilot', '.agents', '.cursor', '.claude'].map(dir => path.join(home, dir, 'skills'));
+const openCodeHome = path.join(home, '.config', 'opencode');
+const skillDirs = [...['.github', '.copilot', '.agents', '.cursor', '.claude'].map(dir => path.join(home, dir, 'skills')),
+  path.join(openCodeHome, 'skills')];
 const instructionFiles = [
   path.join(home, '.github', 'copilot-instructions.md'),
   path.join(home, '.codex', 'AGENTS.md'),
   path.join(home, '.cursor', 'rules', 'astack.mdc'),
-  path.join(home, '.claude', 'CLAUDE.md')
+  path.join(home, '.claude', 'CLAUDE.md'),
+  path.join(openCodeHome, 'AGENTS.md')
 ];
+const commandDir = path.join(openCodeHome, 'commands');
+// OpenCode runs /plan from a command file, not from a skill. The file only names the skill, so the workflow text lives in one place.
+const commandMarker = '<!-- astack command -->';
 const manifestFile = path.join(store, 'links.json');
 const selectionFile = path.join(store, 'selection.json');
 const begin = '<!-- BEGIN ASTACK -->';
@@ -269,6 +275,21 @@ function writeInstructions(changes) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, updated);
   }
+}
+
+function commandFile(name) {
+  return path.join(commandDir, `${name}.md`);
+}
+
+function commandText(name) {
+  return `---\ndescription: astack ${name} workflow\n---\n${commandMarker}\n` +
+    `Load the astack "${name}" skill with the skill tool, using id "${name}", and follow it for this request: $ARGUMENTS\n`;
+}
+
+// A regular file that carries the marker is astack's. Anything else in the commands folder belongs to the user.
+function ownedCommand(file) {
+  if (!exists(file) || !fs.lstatSync(file).isFile()) return false;
+  return fs.readFileSync(file, 'utf8').includes(commandMarker);
 }
 
 function guardHookCommand(editor) {
@@ -558,6 +579,10 @@ function install(commands, { hooks: enableHooks = false, skills: extra = [], too
       if (exists(dest) && !ownedLink(dest)) throw new Error(`Refusing to replace non-astack path: ${dest}`);
     }
   }
+  for (const name of commands) {
+    const dest = commandFile(name);
+    if (exists(dest) && !ownedCommand(dest)) throw new Error(`Refusing to replace non-astack path: ${dest}`);
+  }
   fs.mkdirSync(path.join(store, 'skills'), { recursive: true });
   for (const wrapper of commands) {
     const source = path.join(root, 'skills', wrapper);
@@ -585,6 +610,12 @@ function install(commands, { hooks: enableHooks = false, skills: extra = [], too
       if (ownedLink(dest)) fs.unlinkSync(dest);
       fs.symlinkSync(target, dest, process.platform === 'win32' ? 'junction' : 'dir');
     }
+  }
+  fs.mkdirSync(commandDir, { recursive: true });
+  for (const name of wrappers) {
+    const dest = commandFile(name);
+    if (commands.includes(name)) fs.writeFileSync(dest, commandText(name));
+    else if (ownedCommand(dest)) fs.unlinkSync(dest);
   }
   fs.writeFileSync(manifestFile, JSON.stringify([...skills.keys()], null, 2) + '\n');
   writeInstructions(changes);
@@ -634,6 +665,26 @@ function doctor({ selection = readSelection(), includePrerequisites = true, deta
           fix: 'npx github:haknazar22/astack update'
         });
       }
+    }
+  }
+
+  for (const name of wrappers) {
+    const dest = commandFile(name);
+    if (commands.includes(name)) {
+      const passed = ownedCommand(dest) && fs.readFileSync(dest, 'utf8') === commandText(name);
+      diagnostics.push({
+        status: passed ? 'PASS' : 'MISSING',
+        check: `Command file ${dest}`,
+        result: passed ? `loads the ${name} skill` : `expected the astack /${name} command`,
+        fix: passed ? '' : 'npx github:haknazar22/astack update'
+      });
+    } else if (ownedCommand(dest)) {
+      diagnostics.push({
+        status: 'MISSING',
+        check: `Unselected command file ${dest}`,
+        result: `/${name} is linked but not selected`,
+        fix: 'npx github:haknazar22/astack update'
+      });
     }
   }
 
@@ -771,6 +822,9 @@ function uninstall({ all = false } = {}) {
       const dest = path.join(dir, safeName(name));
       if (ownedLink(dest)) fs.unlinkSync(dest);
     }
+  }
+  for (const name of wrappers) {
+    if (ownedCommand(commandFile(name))) fs.unlinkSync(commandFile(name));
   }
   configureHooks(false);
   writeInstructions(changes);
