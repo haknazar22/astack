@@ -20,9 +20,9 @@
     "ship": ["document-release", "technical-writing", "unslop", "correct", "poteto-mode", "careful", "gstack-ship"]
   },
   "principles": {
-    "principle-laziness-protocol": "always on: read at the start of /build",
-    "principle-prove-it-works": "always on: read at the start of /build",
-    "principle-test-behavior-not-implementation": "always on: read at the start of /build",
+    "principle-laziness-protocol": "when a task tempts scope expansion, abstraction, or a new dependency",
+    "principle-prove-it-works": "when verification leaves a requirement unproven",
+    "principle-test-behavior-not-implementation": "when a task needs test-design guidance",
     "principle-attack-the-premise": "two fixes that share one premise both failed",
     "principle-boundary-discipline": "you wire validation, error handling, or a framework adapter",
     "principle-build-the-lever": "the work is repeated or large enough that a script or codemod should do it",

@@ -298,6 +298,7 @@ test('partial installs keep only the matching router lines from the real AGENTS.
   assert.match(instructions, /run `\/build`/);
   assert.doesNotMatch(instructions, /run `\/test`|run `\/ship`/);
   assert.match(instructions, /Test Status: PENDING/, 'the outside-workflow rule rides on the /build line');
+  assert.match(instructions, /Run any named command, installed skill, or available subagent first/);
   assert.doesNotMatch(instructions, /\n\s*\n\s*\n/, 'dropped router lines must not leave stacked blank lines');
   command('doctor', 0, {}, ['--links-only']);
 });

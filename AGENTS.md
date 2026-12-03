@@ -1,7 +1,7 @@
 <!-- BEGIN ASTACK -->
 # astack
 
-astack adds slash commands to this chat (in Codex, `$` replaces `/`). Run the command the user names. If the user asks for work (build, fix, change, continue, finish) and names no command, run the first line below that matches. Answer questions normally.
+astack adds slash commands (Codex uses `$`). Run any named command, installed skill, or available subagent first. For unnamed work (build, fix, change, continue, finish), use the first matching route. Answer questions normally.
 
 <!-- ASTACK_COMMAND:plan -->
 - `.astack/STATE.md` or `.astack/blueprint.md` is missing: run `/plan`.

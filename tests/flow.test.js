@@ -33,7 +33,7 @@ function project(t) {
 const design = status => `# Design: x\n\nStatus: ${status}\n\n## Problem Statement\np\n\n## Premises\np\n\n## Approaches Considered\na\n\n## Recommended Approach\nr\n\n## Open Questions\nNone\n`;
 const report = last => `# Review\n\n## GSTACK REVIEW REPORT\n| Review | Status |\n\n${last}\n`;
 const blueprint = (docs, tasks) => `# Blueprint: x\n\n## Source docs\n\n${docs}\n\n## Tasks\n\n${tasks}\n`;
-const task = (n, files, type, verify) => `- [ ] **Task ${n}:** do ${n} | **Files:** ${files} | **Type:** ${type} | **Verify:** \`${verify}\``;
+const task = (n, files, type, verify, docs) => `- [ ] **Task ${n}:** do ${n} | **Files:** ${files} | **Type:** ${type} | **Verify:** \`${verify}\`${docs === undefined ? '' : ` | **Docs:** ${docs}`}`;
 
 test('log writes the show-me-your-work TSV: one header, one-line cells, a formula guard, and a start row only when rows exist', t => {
   const { dir, astack, text } = project(t);
@@ -86,9 +86,29 @@ test('handoff refuses out-of-order steps, weak proofs, and unreasoned skips, and
   assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Task 1 is missing Type/);
   write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/missing.md`', task(1, '`a.js`', 'feature', 'node a.js')));
   assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /do not exist: docs\/designs\/missing\.md/);
-  write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/x.md`', task(1, '`a.js`', 'feature', 'node a.js')));
-  assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Source docs does not list docs\/reviews\/x-eng-review\.md/);
-  write('.astack/blueprint.md', blueprint(docs, task(1, '`a.js`', 'feature', 'node a.js')));
+  write('docs/notes/x-implementation.md', 'Decision: use the shared gate.\nTest plan: preserve the recorded red and green runs.\n');
+  write('.astack/blueprint.md', blueprint(
+    '- Implementation note: `docs/notes/x-implementation.md`',
+    [
+      task(1, '`a.js`', 'feature', 'node a.js', '`docs/notes/x-implementation.md`'),
+      task(2, '`b.js`', 'fix', 'node b.js')
+    ].join('\n')
+  ));
+  assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Every task must include Docs:/);
+  write('.astack/blueprint.md', blueprint([
+    '- Implementation note: `docs/notes/x-implementation.md`',
+    '- Unused design: `docs/designs/x.md`'
+  ].join('\n'), task(1, '`a.js`', 'feature', 'node a.js', '`docs/notes/x-implementation.md`')));
+  assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Source docs lists files no task uses: docs\/designs\/x\.md/);
+  write('.astack/blueprint.md', blueprint(
+    '- Implementation note: `docs/notes/x-implementation.md`',
+    task(1, '`a.js`', 'feature', 'node a.js', '`docs/reviews/x-eng-review.md`')
+  ));
+  assert.match(astack(['handoff', 'done', 'writing-plans'], 1), /Task 1 Docs lists files missing from ## Source docs/);
+  write('.astack/blueprint.md', blueprint(
+    '- Implementation note: `docs/notes/x-implementation.md`',
+    task(1, '`a.js`', 'feature', 'node a.js', '`docs/notes/x-implementation.md`')
+  ));
   astack(['handoff', 'done', 'writing-plans']);
 
   assert.match(text('.astack/STATE.md'), /Next Command: \/plan/, 'STATE must not move before finish');
@@ -146,13 +166,57 @@ test('task red refuses until /build has read the ideation documents, and refuses
   const { astack, write } = project(t);
   write('gate.js', GATE);
   write('docs/designs/x.md', design('APPROVED'));
-  write('.astack/blueprint.md', blueprint('- Design doc: `docs/designs/x.md`', task(1, '`impl.txt`', 'feature', 'node gate.js')));
+  write('docs/reviews/y.md', report('NO UNRESOLVED DECISIONS'));
+  write('.astack/blueprint.md', blueprint([
+    '- Design doc: `docs/designs/x.md`',
+    '- Review: `docs/reviews/y.md`'
+  ].join('\n'), task(1, '`impl.txt`', 'feature', 'node gate.js')));
 
   assert.match(astack(['task', 'red', '1'], 1), /has not recorded reading the ideation documents/);
-  astack(['task', 'reads']);
+  astack(['task', 'reads', '1']);
   write('docs/designs/x.md', `${design('APPROVED')}\nedited after the read\n`);
   assert.match(astack(['task', 'red', '1'], 1), /docs\/designs\/x\.md changed after it was read/);
-  astack(['task', 'reads']);
+  astack(['task', 'reads', '1']);
+  write('docs/reviews/y.md', `${report('NO UNRESOLVED DECISIONS')}\nedited after the read\n`);
+  assert.match(astack(['task', 'red', '1'], 1), /docs\/reviews\/y\.md changed after it was read/);
+  astack(['task', 'reads', '1']);
+  assert.match(astack(['task', 'red', '1']), /red recorded \(exit 1\)/);
+});
+
+test('build reads and validates only the source docs assigned to each task', t => {
+  const { astack, write } = project(t);
+  write('gate.js', GATE);
+  write('docs/designs/first.md', design('APPROVED'));
+  write('docs/reviews/second.md', report('NO UNRESOLVED DECISIONS'));
+  write('.astack/blueprint.md', blueprint([
+    '- Design: `docs/designs/first.md`',
+    '- Review: `docs/reviews/second.md`'
+  ].join('\n'), [
+    task(1, '`impl.txt` `gate.js`', 'feature', 'node gate.js', '`docs/designs/first.md`'),
+    task(2, '`impl.txt` `gate.js`', 'feature', 'node gate.js', '`docs/reviews/second.md`')
+  ].join('\n')));
+
+  const handoff = astack(['handoff', 'verify']);
+  assert.match(handoff, /Read: docs\/designs\/first\.md for Task 1/);
+  assert.match(handoff, /Read: docs\/reviews\/second\.md for Task 2/);
+
+  astack(['task', 'reads', '1']);
+  assert.match(astack(['task', 'red', '1']), /red recorded \(exit 1\)/);
+  assert.match(astack(['task', 'red', '2'], 1), /docs\/reviews\/second\.md was not read/);
+
+  astack(['task', 'reads', '2']);
+  assert.match(astack(['task', 'red', '2']), /red recorded \(exit 1\)/);
+  write('docs/designs/first.md', `${design('APPROVED')}\nchanged\n`);
+  assert.match(astack(['task', 'red', '2']), /red recorded \(exit 1\)/);
+  assert.match(astack(['task', 'red', '1'], 1), /docs\/designs\/first\.md changed after it was read/);
+});
+
+test('a task with Docs none can start without reading source docs', t => {
+  const { astack, write } = project(t);
+  write('gate.js', GATE);
+  write('.astack/blueprint.md', blueprint('None', task(1, '`impl.txt` `gate.js`', 'feature', 'node gate.js', 'none')));
+
+  assert.doesNotMatch(astack(['handoff', 'verify']), /Read:/);
   assert.match(astack(['task', 'red', '1']), /red recorded \(exit 1\)/);
 });
 
@@ -186,7 +250,7 @@ test('handoff verify: ticking a task box is not an edit to the blueprint, but ch
   write('.astack/blueprint.md', text('.astack/blueprint.md').replace('docs/reviews/auto.md', 'Receipt Details'));
   const failed = astack(['handoff', 'verify'], 1);
   assert.match(failed, /Missing: source doc Receipt Details does not exist.*save it under docs\//);
-  assert.match(failed, /Read: docs\/reviews\/auto\.md/);
+  assert.match(failed, /Read: Receipt Details for Task 2/);
 });
 
 test('task numbers restart in every blueprint, so rows from an earlier ideation run cannot satisfy or poison the new one', t => {

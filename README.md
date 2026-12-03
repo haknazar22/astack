@@ -94,7 +94,7 @@ flowchart TD
    - `fix`: one small fix in known files. Writes a one-task blueprint. No reviews.
    - `fast`: you ask for a quick plan. Runs gstack `autoplan`.
    - `full` (default): gstack `office-hours` (design doc), then `plan-eng-review`, then Superpowers `writing-plans`. It adds `grill-me`, `plan-ceo-review`, and `find-docs` only when the situation calls for them.
-3. Writes the design docs to `docs/` and the task list to `.astack/blueprint.md`. Each task names its files, a type, and a `Verify:` command.
+3. Writes the design docs to `docs/` and the task list to `.astack/blueprint.md`. Each task names its files, type, `Verify:` command, and only the source docs it needs. Distill needed review decisions and test criteria into short task notes; omit unneeded reviews.
 
 The CLI refuses to move on until each step's file exists and passes a basic check.
 
@@ -102,7 +102,7 @@ The CLI refuses to move on until each step's file exists and passes a basic chec
 
 ```mermaid
 flowchart TD
-    CP["Save Git checkpoint"] --> RD["Read every planning doc<br/>CLI records the reads"]
+    CP["Save Git checkpoint"] --> RD["Read docs for each task<br/>CLI records task-scoped reads"]
     RD --> T["Next task"]
     T --> RED["Write a failing check<br/>CLI records that it failed"]
     RED --> W["Worker writes the code"] --> RV["Review the diff"] --> V["Run Verify:"]
@@ -115,7 +115,7 @@ flowchart TD
 ```
 
 1. Saves a Git checkpoint (`rollback` restores it).
-2. Reads every planning document. The CLI will not start a task until it has recorded that you did.
+2. Reads only the docs assigned to each open task. The CLI will not start a task until it has recorded those reads. Old blueprints without `Docs:` still read every `Source docs` entry.
 3. For each task: writes a failing check, records that it failed, has a worker write the code, reviews the diff, then runs `Verify:`. The task is ticked only on exit code 0, and only by the CLI.
 4. Runs one verification pass:
    - your project's own test, lint, and build scripts
@@ -191,8 +191,6 @@ Always read:
 | `poteto-mode` + `worker.md` (pstack) | the lead and worker roles: the agent designs and reviews, workers write code |
 | `poteto-mode` playbook for the task `Type:` | `feature`, `fix`, `refactor`, `perf`, or `ui` each get their own playbook |
 | `tdd` (pstack) | the test-first cadence only. astack's rule is stricter: a task needs a recorded failing run |
-| `show-me-your-work` (pstack) | the decision log |
-| principles `laziness-protocol`, `prove-it-works`, `test-behavior-not-implementation` (pstack) | smallest change, real proof, and tests that check behavior, not internals |
 
 Read only when the situation matches (the lens table):
 
@@ -204,8 +202,9 @@ Read only when the situation matches (the lens table):
 | UI, CSS, routes or front end, or an API, CLI, job, worker, or webhook | `impeccable` + `critique` (impeccable), `agent-browser` (vercel), `qa-only` (gstack) |
 | a library gives errors, or a hot path, query, or bundle size changes | `find-docs` (context7), `benchmark-checklist` (pstack) |
 | no `verify-*` skill in the repo (it asks you first), an explanation is wanted, or 5+ files changed | `create-verification-skill` (pstack), `visual-explainer`, `humanizer` (prose only, never identifiers) |
+| material decisions, proof gaps, or test-design questions | `show-me-your-work` (pstack) and only the pstack principle whose trigger matches |
 
-Any of the other 21 pstack principles (boundary discipline, subtract before you add, and so on) is read only when its trigger fires. The trigger for each is in the `principles` map in `registry.json`.
+Pstack principles are conditional. The trigger for each is in the `principles` map in `registry.json`.
 
 Verification pass (end of `/build`, or `/test`):
 
@@ -241,7 +240,7 @@ Project state lives in `.astack/`. Git ignores that folder, so a fresh chat afte
 | File | Holds | Written by |
 | :--- | :--- | :--- |
 | `STATE.md` | `Goal`, `Stack`, `Decisions`, `Open Blockers`, `Test Status` (`PENDING`, `PASS`, `FAIL`), `Last Step`, `Next Command`. One `Key: value` per line. | every command |
-| `blueprint.md` | Tasks as `- [ ]` or `- [x]`, each with `Files:`, `Type:`, `Verify:`, plus a `Source docs` list | `/plan`; the CLI ticks tasks; `/build` adds fix tasks |
+| `blueprint.md` | Tasks as `- [ ]` or `- [x]`, each with `Files:`, `Type:`, `Verify:`, and task-specific `Docs:` paths or `none` | `/plan`; the CLI ticks tasks; `/build` adds fix tasks |
 | `decisions.tsv` | One row per decision: time, phase, decision, why, evidence, result | the CLI |
 | `concerns.tsv` | Each decision brief, its three options, and your answer | `ask`, `decide` |
 | `mistakes.md` | One-line rules learned from fixes. Read before every `/build` and `/ship`. | agent |
@@ -291,7 +290,7 @@ Gates the commands run, through the pinned copy at `~/.astack/pkg/bin/astack.js`
 | `state` | `/plan` | creates `STATE.md` and `mistakes.md`; migrates old command names |
 | `handoff start\|next\|done\|skip\|finish\|verify` | `/plan`, `/build` | step order and proof for planning; a skip needs a written reason |
 | `checkpoint`, `rollback` | `/build` | save and restore work |
-| `task red\|done\|verify\|reads` | `/build` | no task is ticked without a recorded failing run (a refactor records a passing "pin" instead); every planning doc is read; no file changes outside a task's `Files:` |
+| `task red\|done\|verify\|reads` | `/build` | no task is ticked without a recorded failing run (a refactor records a passing "pin" instead); `task reads <N>` records only that task's docs; no file changes outside a task's `Files:` |
 | `test start\|run\|note\|unproven\|add\|scan\|finish\|route\|verify\|status` | `/build`, `/test` | the CLI runs each check and writes the verdict; an unproven check blocks `PASS`; the scan fails on deleted, skipped, or weakened tests; `ship` refuses a PASS if the code changed after it |
 | `ship start\|docs\|todos\|audit\|pr\|approve\|deliver\|finish\|status` | `/ship` | each step needs the previous step's receipt; one approval bound to a fingerprint of the exact code and PR text; `git push origin <branch>` only |
 | `ask`, `decide`, `concerns` | all | a three-option brief with a recommendation, one question at a time; gates refuse to run while a concern is open. `ask` with no arguments prints the format. |

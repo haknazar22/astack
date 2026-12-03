@@ -102,7 +102,7 @@ function parseBlueprint(text) {
     if (!match) return;
     const body = match[3];
     const markers = [];
-    const pattern = /\|\s*\*\*(Files|Verify|Type|Covers):\*\*\s*/g;
+    const pattern = /\|\s*\*\*(Files|Verify|Type|Covers|Docs):\*\*\s*/g;
     let hit;
     while ((hit = pattern.exec(body))) markers.push({ key: hit[1], start: hit.index, valueStart: pattern.lastIndex });
     const fields = {};
@@ -111,6 +111,9 @@ function parseBlueprint(text) {
     });
     const ticks = [...(fields.Files || '').matchAll(/`([^`]+)`/g)].map(found => found[1]);
     const verify = fields.Verify === undefined ? '' : (/^`([^`]*)`/.exec(fields.Verify) || [, fields.Verify])[1].trim();
+    const docs = fields.Docs === undefined
+      ? null
+      : /^none$/i.test(fields.Docs) ? [] : [...fields.Docs.matchAll(/`([^`]+)`/g)].map(found => found[1]);
     tasks.push({
       n: Number(match[2]),
       done: match[1] === 'x',
@@ -120,7 +123,10 @@ function parseBlueprint(text) {
       hasVerify: 'Verify' in fields,
       files: ticks.length ? ticks : (fields.Files || '').split(',').map(item => item.trim()).filter(Boolean),
       verify,
-      type: (fields.Type || '').replace(/`/g, '').trim().toLowerCase()
+      type: (fields.Type || '').replace(/`/g, '').trim().toLowerCase(),
+      hasDocs: 'Docs' in fields,
+      docs,
+      docsValue: fields.Docs
     });
   });
   return tasks;
@@ -138,6 +144,10 @@ function sourceDocs(text) {
 function resolveDoc(projectDir, doc) {
   if (doc === '~' || doc.startsWith('~/')) return path.join(os.homedir(), doc.slice(2));
   return path.resolve(projectDir, doc);
+}
+
+function taskDocRefs(task, listed) {
+  return task.docs === null ? listed : task.docs;
 }
 
 // ---- handoff proofs: each returns { status, open } or throws the reason the step is not done ----
@@ -184,7 +194,7 @@ const proofs = {
     return { status: 'DONE', open: 'None', decision: oneLine(found[1]).slice(0, 200) };
   },
 
-  blueprint(text, step, { projectDir, run }) {
+  blueprint(text, step, { projectDir }) {
     const tasks = parseBlueprint(text);
     if (!tasks.length) throw new Error('the blueprint has no "- [ ] **Task N:**" lines');
     if (!tasks.some(task => !task.done)) throw new Error('the blueprint has no open task');
@@ -193,12 +203,23 @@ const proofs = {
       if (missing.length) throw new Error(`Task ${task.n} is missing ${missing.join(', ')}`);
     }
     const docs = sourceDocs(text);
-    if (!docs || !docs.length) throw new Error('the blueprint needs a "## Source docs" section that lists each ideation document in backticks');
+    if (!docs) throw new Error('the blueprint needs a "## Source docs" section listing task documents in backticks');
     const absent = docs.filter(doc => !exists(resolveDoc(projectDir, doc)));
     if (absent.length) throw new Error(`Source docs lists files that do not exist: ${absent.join(', ')}`);
-    const listed = docs.map(doc => resolveDoc(projectDir, doc));
-    const unlisted = run ? receiptDocs(projectDir, run).filter(doc => !listed.includes(resolveDoc(projectDir, doc))) : [];
-    if (unlisted.length) throw new Error(`Source docs does not list ${unlisted.join(', ')}. /build reads these files, not the chat, so list every ideation document`);
+    const scoped = tasks.filter(task => task.hasDocs);
+    if (scoped.length && scoped.length !== tasks.length) {
+      throw new Error('Every task must include Docs: when task-scoped docs are used; use "none" for tasks without source docs');
+    }
+    for (const task of scoped) {
+      if (!/^none$/i.test(task.docsValue) && !task.docs.length) {
+        throw new Error(`Task ${task.n} Docs must list backticked source docs or "none"`);
+      }
+      const unlisted = task.docs.filter(doc => !docs.some(item => resolveDoc(projectDir, item) === resolveDoc(projectDir, doc)));
+      if (unlisted.length) throw new Error(`Task ${task.n} Docs lists files missing from ## Source docs: ${unlisted.join(', ')}`);
+    }
+    const assigned = new Set(tasks.flatMap(task => taskDocRefs(task, docs)).map(doc => resolveDoc(projectDir, doc)));
+    const unused = docs.filter(doc => !assigned.has(resolveDoc(projectDir, doc)));
+    if (unused.length) throw new Error(`Source docs lists files no task uses: ${unused.join(', ')}`);
     return { status: 'DONE', open: 'None', decision: `${tasks.length} tasks, ${docs.length} source docs` };
   }
 };
@@ -241,45 +262,83 @@ function receipts(projectDir, run) {
   });
 }
 
-// Every document the steps recorded, as each receipt shows it, except the blueprint itself.
-function receiptDocs(projectDir, run) {
+// Resolve a task's source-doc references into paths and hash keys.
+function taskDocuments(projectDir, task, listed) {
+  const refs = [...new Set(taskDocRefs(task, listed))];
+  return refs.map(doc => {
+    const full = resolveDoc(projectDir, doc);
+    return { doc, full, key: posix(path.relative(projectDir, full)) };
+  });
+}
+
+function docsToRead(projectDir) {
   const blueprint = path.join(projectDir, '.astack', 'blueprint.md');
-  const docs = receipts(projectDir, run).flatMap(entry => (entry.data ? [entry.data.Artifact, entry.data['Design Doc']] : [])).filter(Boolean);
-  return [...new Set(docs)].filter(doc => resolveDoc(projectDir, doc) !== blueprint);
+  if (!exists(blueprint)) return [];
+  const { text, tasks } = loadBlueprint(projectDir);
+  const listed = sourceDocs(text) || [];
+  return tasks.filter(task => !task.done).flatMap(task =>
+    taskDocuments(projectDir, task, listed).map(item => `Read: ${item.doc} for Task ${task.n}`)
+  );
 }
 
-// What /build must read: the receipts' documents plus the blueprint's Source docs, so a doc the blueprint forgot is still found.
-function buildDocs(projectDir, run) {
-  const blueprint = path.join(projectDir, '.astack', 'blueprint.md');
-  const listed = exists(blueprint) ? sourceDocs(read(blueprint)) || [] : [];
-  const docs = new Map([...(run ? receiptDocs(projectDir, run) : []), ...listed].map(doc => [resolveDoc(projectDir, doc), doc]));
-  return [...docs].filter(([full]) => exists(full)).map(([full, doc]) => ({ doc, full, key: posix(path.relative(projectDir, full)) }));
-}
-
-function docsToRead(projectDir, run) {
-  return buildDocs(projectDir, run).map(item => `Read: ${item.doc}`);
-}
-
-// /build records a hash of each document it read. task red refuses until every document has a matching hash, so a
-// document that was never read, or changed after the read, cannot start a task.
+// /build records hashes per task so unrelated planning docs do not block a task.
 function readsFile(projectDir) {
   return path.join(projectDir, '.astack', 'build-reads.tsv');
 }
 
-function recordReads(projectDir) {
-  const docs = buildDocs(projectDir, loadRun(projectDir));
-  const rows = docs.map(item => `${item.key}\t${sha256(item.full)}`);
-  fs.writeFileSync(readsFile(projectDir), ['doc\tsha256', ...rows].join('\n') + '\n');
-  return docs.length;
+function recordReads(projectDir, taskNumber) {
+  const { text, tasks } = loadBlueprint(projectDir);
+  const listed = sourceDocs(text) || [];
+  const selected = taskNumber === undefined ? tasks : tasks.filter(task => task.n === taskNumber);
+  if (taskNumber !== undefined && !selected.length) throw new Error(`Task ${taskNumber} not found in the blueprint`);
+
+  const rows = new Map();
+  const file = readsFile(projectDir);
+  if (exists(file)) {
+    const lines = read(file).split(/\r?\n/);
+    if (lines[0] === 'task\tdoc\tsha256') {
+      for (const line of lines.slice(1).filter(Boolean)) {
+        const [number, doc, hash] = line.split('\t');
+        if (number && doc && hash) rows.set(`${number}\t${doc}`, hash);
+      }
+    }
+  }
+
+  let count = 0;
+  for (const task of selected) {
+    for (const key of rows.keys()) {
+      if (key.startsWith(`${task.n}\t`)) rows.delete(key);
+    }
+    for (const item of taskDocuments(projectDir, task, listed)) {
+      if (!exists(item.full)) throw new Error(`Source doc ${item.doc} does not exist`);
+      rows.set(`${task.n}\t${item.key}`, sha256(item.full));
+      count += 1;
+    }
+  }
+  fs.writeFileSync(file, ['task\tdoc\tsha256', ...[...rows].map(([key, hash]) => `${key}\t${hash}`)].join('\n') + '\n');
+  return count;
 }
 
-function readProblems(projectDir) {
+function readProblems(projectDir, task) {
+  const { text } = loadBlueprint(projectDir);
+  const listed = sourceDocs(text) || [];
+  const docs = taskDocuments(projectDir, task, listed);
+  if (!docs.length) return [];
+
   const file = readsFile(projectDir);
-  if (!exists(file)) return ['Build has not recorded reading the ideation documents. Read each Read: document, then run: astack task reads'];
-  const recorded = new Map(read(file).split(/\r?\n/).slice(1).filter(Boolean).map(line => line.split('\t')));
-  return buildDocs(projectDir, loadRun(projectDir)).flatMap(({ key, full }) => {
-    if (!recorded.has(key)) return [`${key} was not read. Read it, then run: astack task reads`];
-    if (recorded.get(key) !== sha256(full)) return [`${key} changed after it was read. Read it again, then run: astack task reads`];
+  if (!exists(file)) return [`Build has not recorded reading the ideation documents for Task ${task.n}. Read its documents, then run: astack task reads ${task.n}`];
+  const lines = read(file).split(/\r?\n/);
+  const scoped = lines[0] === 'task\tdoc\tsha256';
+  const legacy = lines[0] === 'doc\tsha256';
+  if (!scoped && !legacy) return [`Build read receipt is invalid. Read Task ${task.n}'s documents, then run: astack task reads ${task.n}`];
+  const recorded = new Map(lines.slice(1).filter(Boolean).map(line => {
+    const [number, doc, hash] = line.split('\t');
+    return scoped ? [`${number}\t${doc}`, hash] : [number, doc];
+  }));
+  return docs.flatMap(({ key, full }) => {
+    const recordKey = scoped ? `${task.n}\t${key}` : key;
+    if (!recorded.has(recordKey)) return [`${key} was not read for Task ${task.n}. Read it, then run: astack task reads ${task.n}`];
+    if (recorded.get(recordKey) !== sha256(full)) return [`${key} changed after it was read for Task ${task.n}. Read it again, then run: astack task reads ${task.n}`];
     return [];
   });
 }
@@ -374,7 +433,7 @@ function handoffCommand(args, { projectDir, registry }) {
 
   const run = loadRun(projectDir);
   if (!run) {
-    if (sub === 'verify') return { ok: true, lines: ['Handoff: no ideation run, so this is the small-fix route. Nothing to verify.', ...docsToRead(projectDir, null)] };
+    if (sub === 'verify') return { ok: true, lines: ['Handoff: no ideation run, so this is the small-fix route. Nothing to verify.', ...docsToRead(projectDir)] };
     throw new Error('No ideation run. Run: astack handoff start');
   }
 
@@ -476,7 +535,7 @@ function handoffCommand(args, { projectDir, registry }) {
       lines.push(`Missing: source doc ${doc} does not exist. A pasted mockup or spec is chat, not a file: save it under docs/designs/ and list that path in ## Source docs, or remove it`);
     }
   }
-  lines.push(...docsToRead(projectDir, run));
+  lines.push(...docsToRead(projectDir));
   const failed = lines.some(line => line.startsWith('Missing'));
   lines.push(failed ? 'Handoff: verify FAILED.' : `Handoff: verified ${run.steps.length} steps.`);
   return { ok: !failed, lines };
@@ -599,15 +658,21 @@ function taskCommand(args, { projectDir }) {
   }
 
   if (sub === 'reads') {
-    const count = recordReads(projectDir);
-    return { ok: true, lines: [`Build: recorded the hash of ${count} ideation document(s). task red checks them.`] };
+    if (flags.length) throw new Error('Usage: astack task reads [N]');
+    const taskNumber = number === undefined ? undefined : Number(number);
+    if (taskNumber !== undefined && (!Number.isInteger(taskNumber) || taskNumber < 1)) {
+      throw new Error('Usage: astack task reads [N]');
+    }
+    const count = recordReads(projectDir, taskNumber);
+    const scope = taskNumber === undefined ? 'all tasks' : `Task ${taskNumber}`;
+    return { ok: true, lines: [`Build: recorded ${count} source-doc read(s) for ${scope}. task red checks them.`] };
   }
 
   const task = tasks.find(item => item.n === Number(number));
   if (!task) throw new Error(`Task ${number} not found in the blueprint`);
 
   if (sub === 'red') {
-    const missing = readProblems(projectDir);
+    const missing = readProblems(projectDir, task);
     if (missing.length) return { ok: false, lines: missing };
     const pin = flags.includes('--pin');
     if (flags.some(flag => flag !== '--pin')) throw new Error(`Unexpected argument: ${flags.find(flag => flag !== '--pin')}`);

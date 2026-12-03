@@ -122,7 +122,7 @@ test('the principles map in registry.json covers every registered principle, and
   const build = wrapperText('build');
   assert.match(build, /`principles` in `~\/\.astack\/pkg\/registry\.json`/);
   for (const name of ['principle-laziness-protocol', 'principle-prove-it-works', 'principle-test-behavior-not-implementation']) {
-    assert.ok(build.includes(`/${name}/SKILL.md`), `/build must always read ${name}`);
+    assert.doesNotMatch(registry.principles[name], /^always on:/, `${name} must not load on every build`);
   }
 });
 
@@ -227,8 +227,8 @@ test('the global block routes each command through a self-filtering marker line,
   assert.match(block, /<!-- ASTACK_COMMAND:plan -->\r?\n- [^\r\n]*STATE\.md[^\r\n]*blueprint\.md[^\r\n]*is missing/);
   assert.match(block, /<!-- ASTACK_COMMAND:build -->\r?\n- [^\r\n]*`- \[ \]` task[^\r\n]*`Test Status` is not `PASS`/);
   for (const rule of [
-    /Run the command the user names/,
-    /asks for work \([^)]*continue[^)]*\)/,
+    /Run any named command, installed skill, or available subagent first/,
+    /unnamed work \([^)]*continue[^)]*\)/,
     /Answer questions normally/,
     /Edit only files the task needs/,
     /Never delete tests, weaken assertions, or fake a pass/,
@@ -246,9 +246,20 @@ test('the global block routes each command through a self-filtering marker line,
   assert.doesNotMatch(alwaysOn, /\brun\s+`[/$]/i, 'always-on text must not say "run `/command`"');
 });
 
+test('explicit individual skills and subagents take priority over automatic command routing', () => {
+  const block = markedBlock();
+  const explicitSelection = block.indexOf('Run any named command, installed skill, or available subagent first.');
+  const automaticRouting = block.indexOf('For unnamed work');
+  assert.notEqual(explicitSelection, -1, 'the block must honor explicit skill or subagent selection');
+  assert.ok(automaticRouting !== -1 && explicitSelection < automaticRouting, 'explicit selection must precede automatic routing');
+});
+
 test('TDD is a hard rule in /build and /plan, and /build runs red before the worker and done after', () => {
   const build = wrapperText('build');
   assert.match(build, /TDD is a hard rule, even where pstack `tdd` allows skipping: no task is checked without a recorded failing run/);
+  assert.match(build, /For each open task, read only its `Read:` lines/);
+  assert.match(build, /task reads <N>/);
+  assert.match(wrapperText('plan'), /`## Source docs` lists task-used docs only/);
   const at = text => build.indexOf(text);
   assert.ok(at('task red <N>') !== -1 && at('task red <N>') < at('Brief a worker'), 'red must run before the worker writes code');
   assert.ok(at('Brief a worker') < at('task done <N>'));
